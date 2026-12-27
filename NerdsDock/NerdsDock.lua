@@ -54,11 +54,11 @@ end
 
 -- Known addon pill frames to dock automatically (default order)
 local DOCK_TARGETS = {
-	{ id = "RaidRadar",   frameName = "RaidRadarToggleBtn",   width = 76, label = "RaidRadar",   defaultIcon = "Interface\\Icons\\INV_Misc_Spyglass_03" },
-	{ id = "WGAlarm",     frameName = "WGAlarmPill",          width = 92, label = "WGAlarm",     defaultIcon = "Interface\\Icons\\Spell_Frost_ChainsOfIce" },
-	{ id = "RaidLockout", frameName = "RaidLockoutToggleBtn", width = 80, label = "RaidLockout", defaultIcon = "Interface\\Icons\\INV_Misc_Map_01" },
-	{ id = "RaidReplay",  frameName = "RaidReplayPill",       width = 84, label = "RaidReplay",  defaultIcon = "Interface\\Icons\\INV_Misc_Rune_07" },
-	{ id = "ItemSense",   frameName = "ItemSenseMiniPill",    width = 88, label = "ItemSense",   defaultIcon = "Interface\\Icons\\Ability_Warrior_OffensiveStance", hasNativeIcon = true },
+	{ id = "RaidRadar",   frameName = "RaidRadarToggleBtn",   width = 76, label = "RaidRadar",   defaultWord = "RR", defaultIcon = "Interface\\Icons\\INV_Misc_Spyglass_03" },
+	{ id = "WGAlarm",     frameName = "WGAlarmPill",          width = 92, label = "WGAlarm",     defaultWord = "WA", defaultIcon = "Interface\\Icons\\Spell_Frost_ChainsOfIce" },
+	{ id = "RaidLockout", frameName = "RaidLockoutToggleBtn", width = 80, label = "RaidLockout", defaultWord = "RL", defaultIcon = "Interface\\Icons\\INV_Misc_Map_01" },
+	{ id = "RaidReplay",  frameName = "RaidReplayPill",       width = 84, label = "RaidReplay",  defaultWord = "RP", defaultIcon = "Interface\\Icons\\INV_Misc_Rune_07" },
+	{ id = "ItemSense",   frameName = "ItemSenseMiniPill",    width = 88, label = "ItemSense",   defaultWord = "IS", defaultIcon = "Interface\\Icons\\Ability_Warrior_OffensiveStance", hasNativeIcon = true },
 }
 
 local TARGET_BY_ID = {}
@@ -138,6 +138,7 @@ local function GetDB()
 	if NerdsDockDB.scale == nil then NerdsDockDB.scale = 1.0 end
 	if type(NerdsDockDB.hidden) ~= "table" then NerdsDockDB.hidden = {} end
 	if type(NerdsDockDB.icons) ~= "table" then NerdsDockDB.icons = {} end
+	if type(NerdsDockDB.words) ~= "table" then NerdsDockDB.words = {} end
 	EnsureOrderTable(NerdsDockDB)
 	return NerdsDockDB
 end
@@ -183,6 +184,22 @@ local function ResolveIconTexture(id)
 		end
 	end
 	return target and target.defaultIcon or "Interface\\Icons\\INV_Misc_Gear_01", false
+end
+
+local function ResolveWordBadge(id)
+	local db = GetDB()
+	local raw = db.words[id]
+	local isCustom = (raw ~= nil and raw ~= "")
+	if not isCustom then
+		local t = TARGET_BY_ID[id]
+		raw = t and t.defaultWord or "ND"
+	end
+	local clean = string.upper(raw:gsub("%s+", "")):sub(1, 3)
+	if clean == "" then clean = "ND" end
+	if #clean >= 2 then
+		return "|cff38bdf8" .. clean:sub(1, 1) .. "|r|cfff1f5f9" .. clean:sub(2) .. "|r", clean, isCustom
+	end
+	return "|cff38bdf8" .. clean .. "|r", clean, isCustom
 end
 
 local function ResolveUserIconInput(raw)
@@ -450,15 +467,66 @@ local function OpenIconPicker(addonId, anchorBtn)
 			ApplyCustom()
 		end)
 
+		-- Word Icon input row (e.g. RR, WA, RL, RP, IS — 1st letter blue, 2nd white)
+		local wLbl = p:CreateFontString(nil, "OVERLAY")
+		wLbl:SetFont(FONT_PATH, 9, "")
+		wLbl:SetPoint("TOPLEFT", 14, -220)
+		wLbl:SetTextColor(0.62, 0.65, 0.72)
+		wLbl:SetText("Word Icon (1-3 letters, Blue + White):")
+
+		local web = CreateFrame("EditBox", nil, p)
+		web:SetSize(74, 20)
+		web:SetPoint("TOPLEFT", 14, -236)
+		web:SetAutoFocus(false)
+		web:SetMaxLetters(3)
+		web:SetFont(FONT_PATH, 10, "")
+		web:SetTextInsets(5, 5, 0, 0)
+		web:SetTextColor(0.92, 0.94, 0.98)
+		SetBoxTbl(web, C_SURFACE, C_BORDER)
+		web:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+		p.wordBox = web
+
+		local wApply = CreateFrame("Button", nil, p)
+		wApply:SetSize(64, 20)
+		wApply:SetPoint("LEFT", web, "RIGHT", 4, 0)
+		SetBoxTbl(wApply, C_SURFACE, C_BDR_HI)
+		local waFS = wApply:CreateFontString(nil, "OVERLAY")
+		waFS:SetFont(FONT_PATH, 9.5, "")
+		waFS:SetPoint("CENTER", 0, 0)
+		waFS:SetText("Use Word")
+		waFS:SetTextColor(0.90, 0.92, 0.96)
+		wApply:SetScript("OnEnter", function(self) SetBoxTbl(self, C_HOVER, C_BDR_HI) end)
+		wApply:SetScript("OnLeave", function(self) SetBoxTbl(self, C_SURFACE, C_BDR_HI) end)
+
+		local function ApplyWord()
+			if not p.targetId then return end
+			local txt = (web:GetText() or ""):gsub("%s+", "")
+			local db = GetDB()
+			if txt ~= "" then
+				db.words[p.targetId] = string.upper(txt:sub(1, 3))
+			else
+				db.words[p.targetId] = nil
+			end
+			db.displayMode = "WORDS"
+			ND:Layout()
+			if RefreshSettings then RefreshSettings() end
+			p:Hide()
+		end
+		wApply:SetScript("OnClick", ApplyWord)
+		web:SetScript("OnEnterPressed", function(self)
+			self:ClearFocus()
+			ApplyWord()
+		end)
+
 		-- Reset to Auto / Default button
 		local defBtn = CreateFrame("Button", nil, p)
-		defBtn:SetSize(102, 18)
+		defBtn:SetSize(112, 18)
 		defBtn:SetPoint("BOTTOMLEFT", 14, 7)
 		SetBoxTbl(defBtn, C_OFF_BG, C_OFF_BDR)
 		local dFS = defBtn:CreateFontString(nil, "OVERLAY")
 		dFS:SetFont(FONT_PATH, 9, "")
 		dFS:SetPoint("CENTER", 0, 0)
-		dFS:SetText("Reset Default Icon")
+		dFS:SetText("Reset Icon & Word")
 		dFS:SetTextColor(0.75, 0.78, 0.85)
 		defBtn:SetScript("OnEnter", function(self) SetBoxTbl(self, C_HOVER, C_BDR_HI) end)
 		defBtn:SetScript("OnLeave", function(self) SetBoxTbl(self, C_OFF_BG, C_OFF_BDR) end)
@@ -466,12 +534,13 @@ local function OpenIconPicker(addonId, anchorBtn)
 			if not p.targetId then return end
 			local db = GetDB()
 			db.icons[p.targetId] = nil
+			db.words[p.targetId] = nil
 			ND:Layout()
 			if RefreshSettings then RefreshSettings() end
 			p:Hide()
 		end)
 
-		p:SetHeight(246)
+		p:SetHeight(290)
 		p:Hide()
 		iconPicker = p
 	end
@@ -489,6 +558,8 @@ local function OpenIconPicker(addonId, anchorBtn)
 	local db = GetDB()
 	local cur = db.icons[addonId] or ""
 	iconPicker.editBox:SetText(cur:gsub("^Interface\\Icons\\", ""))
+	local _, curWord = ResolveWordBadge(addonId)
+	iconPicker.wordBox:SetText(curWord)
 	local r, g, bC = GetClassRGB()
 	for i = 1, #iconPicker.cells do
 		local c = iconPicker.cells[i]
@@ -641,6 +712,7 @@ RefreshSettings = function()
 	settingsFrame.modeBtns[1]:SetActive(db.displayMode == "DEFAULT")
 	settingsFrame.modeBtns[2]:SetActive(db.displayMode == "ICON_TEXT")
 	settingsFrame.modeBtns[3]:SetActive(db.displayMode == "ICON_ONLY")
+	settingsFrame.modeBtns[4]:SetActive(db.displayMode == "WORDS")
 
 	-- Scale & toggles
 	settingsFrame.scaleVal:SetText(format("%d%%", floor((db.scale or 1) * 100 + 0.5)))
@@ -656,14 +728,27 @@ RefreshSettings = function()
 			rowUI.addonId = id
 			local isDetected = dockedById[id] ~= nil
 			local isVisible  = not db.hidden[id]
-			local tex, isCustom = ResolveIconTexture(id)
+			local tex, isCustomIcon = ResolveIconTexture(id)
+			local coloredWord, _, isCustomWord = ResolveWordBadge(id)
 
 			rowUI.idxFS:SetText(tostring(idx))
-			rowUI.iconTex:SetTexture(tex)
+			if db.displayMode == "WORDS" then
+				rowUI.iconTex:Hide()
+				rowUI.wordFS:SetText(coloredWord)
+				rowUI.wordFS:Show()
+			else
+				rowUI.wordFS:Hide()
+				rowUI.iconTex:SetTexture(tex)
+				rowUI.iconTex:Show()
+			end
 			rowUI.nameFS:SetText(t.label)
 			if isDetected then
 				rowUI.nameFS:SetTextColor(isVisible and 0.92 or 0.48, isVisible and 0.94 or 0.50, isVisible and 0.97 or 0.55)
-				rowUI.statusFS:SetText(isCustom and "|cff38bdf8Custom Icon|r" or "|cff71717aActive|r")
+				if db.displayMode == "WORDS" then
+					rowUI.statusFS:SetText(isCustomWord and "|cff38bdf8Custom Word|r" or "|cff71717aWord Icon|r")
+				else
+					rowUI.statusFS:SetText(isCustomIcon and "|cff38bdf8Custom Icon|r" or "|cff71717aActive|r")
+				end
 			else
 				rowUI.nameFS:SetTextColor(0.45, 0.47, 0.52)
 				rowUI.statusFS:SetText("|cff52525bNot Loaded|r")
@@ -762,19 +847,20 @@ local function BuildSettingsFrame()
 
 	local modeOpts = {
 		{ val = "DEFAULT",   lbl = "Default" },
-		{ val = "ICON_TEXT", lbl = "Icon + Text" },
-		{ val = "ICON_ONLY", lbl = "Icon Only" },
+		{ val = "ICON_TEXT", lbl = "Icon+Txt" },
+		{ val = "ICON_ONLY", lbl = "Icons" },
+		{ val = "WORDS",     lbl = "Letters" },
 	}
 	f.modeBtns = {}
 	for i = 1, #modeOpts do
 		local opt = modeOpts[i]
-		local b = MakeSegButton(f, 78, 22, opt.lbl, function()
+		local b = MakeSegButton(f, 58, 22, opt.lbl, function()
 			local db = GetDB()
 			db.displayMode = opt.val
 			ND:Layout()
 			RefreshSettings()
 		end)
-		b:SetPoint("TOPLEFT", 98 + (i - 1) * 81, -88)
+		b:SetPoint("TOPLEFT", 98 + (i - 1) * 61, -88)
 		f.modeBtns[i] = b
 	end
 
@@ -867,6 +953,14 @@ local function BuildSettingsFrame()
 		icTex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 		row.iconTex = icTex
 
+		local icWord = icBtn:CreateFontString(nil, "OVERLAY")
+		icWord:SetFont(FONT_PATH, 9.5, "")
+		icWord:SetPoint("CENTER", 0, 0)
+		icWord:SetShadowOffset(1, -1)
+		icWord:SetShadowColor(0, 0, 0, 0.85)
+		icWord:Hide()
+		row.wordFS = icWord
+
 		icBtn:SetScript("OnEnter", function(self)
 			local r, g, bC = GetClassRGB()
 			self:SetBackdropBorderColor(r, g, bC, 1)
@@ -939,6 +1033,7 @@ local function BuildSettingsFrame()
 		db.order = nil
 		db.hidden = {}
 		db.icons = {}
+		db.words = {}
 		db.rows = 1
 		db.displayMode = "DEFAULT"
 		db.scale = 1.0
@@ -1204,6 +1299,15 @@ function ND:ScanAndDock()
 				ic:Hide()
 				slot.customIcon = ic
 
+				-- Word Icon overlay (2-letter monogram: 1st blue, 2nd white)
+				local wFS = slot:CreateFontString(nil, "OVERLAY")
+				wFS:SetFont(FONT_PATH, 11.5, "")
+				wFS:SetPoint("CENTER", slot, "CENTER", 0, 0)
+				wFS:SetShadowOffset(1, -1)
+				wFS:SetShadowColor(0, 0, 0, 0.90)
+				wFS:Hide()
+				slot.wordFS = wFS
+
 				NeutralizePillLook(pill, target, slot)
 				pill:SetParent(slot)
 				pill:ClearAllPoints()
@@ -1227,6 +1331,20 @@ local function StyleSlotContents(entry, displayMode)
 	local pill   = entry.pill
 	local target = entry.target
 	local tex, isCustom = ResolveIconTexture(target.id)
+
+	if displayMode == "WORDS" then
+		-- Sleek 2-letter word icon tile (1st letter blue, 2nd white), keeping pill click & tooltip live!
+		pill:SetAlpha(0)
+		pill:ClearAllPoints()
+		pill:SetAllPoints(slot)
+		slot.customIcon:Hide()
+		local coloredWord, rawWord = ResolveWordBadge(target.id)
+		slot.wordFS:SetText(coloredWord)
+		slot.wordFS:Show()
+		return (#rawWord >= 3) and 34 or 28
+	end
+
+	if slot.wordFS then slot.wordFS:Hide() end
 
 	if displayMode == "ICON_ONLY" then
 		-- Hide pill visuals while keeping its click + hover tooltip 100% active!
@@ -1288,7 +1406,7 @@ function ND:Layout()
 	if not dockFrame then return end
 	local db = GetDB()
 	local mode = db.displayMode or "DEFAULT"
-	local cellH = (mode == "ICON_ONLY") and 24 or 20
+	local cellH = (mode == "ICON_ONLY" or mode == "WORDS") and 24 or 20
 
 	dockFrame:SetScale(db.scale or 1.0)
 
@@ -1536,8 +1654,10 @@ SlashCmdList["NERDSDOCK"] = function(msg)
 			db.displayMode = "ICON_TEXT"
 		elseif arg == "icon" or arg == "icons" or arg == "icononly" then
 			db.displayMode = "ICON_ONLY"
+		elseif arg == "word" or arg == "words" or arg == "letter" or arg == "letters" then
+			db.displayMode = "WORDS"
 		else
-			DEFAULT_CHAT_FRAME:AddMessage("|cff38bdf8[NerdsDock]|r Usage: /dock style default | both | icon")
+			DEFAULT_CHAT_FRAME:AddMessage("|cff38bdf8[NerdsDock]|r Usage: /dock style default | both | icon | letters")
 			return
 		end
 		ND:Layout()
@@ -1552,6 +1672,7 @@ SlashCmdList["NERDSDOCK"] = function(msg)
 		db.scale = 1.0
 		db.hidden = {}
 		db.icons = {}
+		db.words = {}
 		db.order = nil
 		EnsureOrderTable(db)
 		if dockFrame then
