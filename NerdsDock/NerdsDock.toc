@@ -1,0 +1,9 @@
+## Interface: 30300
+## Title: |cff38bdf8NerdsDock|r
+## Notes: Unified obsidian dock bar for RaidRadar, WGAlarm, RaidLockout, RaidReplay, and ItemSense. Auto-hides in combat, supports mouseover fade & 1-click collapse.
+## Author: Council of Nerds
+## Version: 1.0.0
+## OptionalDeps: RaidRadar, WGAlarm, RaidLockout, RaidReplay, ItemSense, ElvUI
+## SavedVariables: NerdsDockDB
+
+NerdsDock.lua
