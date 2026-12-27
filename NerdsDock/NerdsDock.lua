@@ -34,7 +34,8 @@ local BACKDROP_1PX = {
 }
 
 -- Palette (Shared Council of Nerds Obsidian Design System)
-local C_BG       = { 0.047, 0.047, 0.059, 0.96 }
+local C_BG       = { 0.047, 0.047, 0.059, 1.00 }
+local C_DOCK_BG  = { 0.047, 0.047, 0.059, 0.96 }
 local C_SURFACE  = { 0.075, 0.075, 0.094, 1.00 }
 local C_HOVER    = { 0.135, 0.138, 0.168, 1.00 }
 local C_BORDER   = { 0.155, 0.160, 0.195, 1.00 }
@@ -329,6 +330,8 @@ local function OpenIconPicker(addonId, anchorBtn)
 		local p = CreateFrame("Frame", "NerdsDockIconPicker", UIParent)
 		p:SetSize(236, 232)
 		p:SetFrameStrata("FULLSCREEN_DIALOG")
+		p:SetToplevel(true)
+		p:SetClampedToScreen(true)
 		p:EnableMouse(true)
 		SetBoxTbl(p, C_BG, C_BDR_HI)
 		AddTopStripe(p, 2)
@@ -498,13 +501,20 @@ local function OpenIconPicker(addonId, anchorBtn)
 
 	iconPicker:ClearAllPoints()
 	if settingsFrame and settingsFrame:IsShown() then
-		iconPicker:SetPoint("TOPLEFT", settingsFrame, "TOPRIGHT", 6, 0)
+		local uiW = UIParent:GetWidth() or 1280
+		local rightEdge = (settingsFrame:GetRight() or 0) * (settingsFrame:GetEffectiveScale() / UIParent:GetEffectiveScale())
+		if rightEdge + 245 > uiW then
+			iconPicker:SetPoint("TOPRIGHT", settingsFrame, "TOPLEFT", -6, 0)
+		else
+			iconPicker:SetPoint("TOPLEFT", settingsFrame, "TOPRIGHT", 6, 0)
+		end
 	elseif anchorBtn then
 		iconPicker:SetPoint("TOPLEFT", anchorBtn, "TOPRIGHT", 8, 0)
 	else
 		iconPicker:SetPoint("CENTER", UIParent, "CENTER", 180, 0)
 	end
 	iconPicker:Show()
+	iconPicker:Raise()
 end
 
 -- Full Obsidian Settings Panel (/dock) ------------------------------
@@ -673,7 +683,8 @@ local function BuildSettingsFrame()
 	local f = CreateFrame("Frame", "NerdsDockSettings", UIParent)
 	f:SetSize(356, 408)
 	f:SetPoint("CENTER", UIParent, "CENTER", 0, 30)
-	f:SetFrameStrata("DIALOG")
+	f:SetFrameStrata("HIGH")
+	f:SetToplevel(true)
 	f:SetClampedToScreen(true)
 	f:SetMovable(true)
 	f:EnableMouse(true)
@@ -967,6 +978,7 @@ function ND:ToggleSettings()
 	else
 		if menuFrame then menuFrame:Hide() end
 		f:Show()
+		f:Raise()
 		RefreshSettings()
 		UpdateVisibility()
 	end
@@ -1011,7 +1023,9 @@ local function ToggleMenu()
 	if not menuFrame then
 		local m = CreateFrame("Frame", "NerdsDockMenu", UIParent)
 		m:SetSize(180, 128)
-		m:SetFrameStrata("DIALOG")
+		m:SetFrameStrata("FULLSCREEN_DIALOG")
+		m:SetToplevel(true)
+		m:SetClampedToScreen(true)
 		m:EnableMouse(true)
 		SetBoxTbl(m, C_BG, C_BDR_HI)
 		AddTopStripe(m, 1)
@@ -1057,8 +1071,24 @@ local function ToggleMenu()
 		menuFrame:Hide()
 	else
 		menuFrame:ClearAllPoints()
-		menuFrame:SetPoint("TOPLEFT", dockFrame, "BOTTOMLEFT", 0, -4)
+		local uiW = UIParent:GetWidth() or 1280
+		local scaleRatio = (dockFrame:GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1)
+		local cx = (dockFrame:GetCenter() or 0) * scaleRatio
+		local dockBottom = (dockFrame:GetBottom() or 0) * scaleRatio
+		local onRight = cx > (uiW * 0.5)
+		local nearBottom = dockBottom < 140
+
+		if onRight and nearBottom then
+			menuFrame:SetPoint("BOTTOMRIGHT", dockFrame, "TOPRIGHT", 0, 4)
+		elseif onRight then
+			menuFrame:SetPoint("TOPRIGHT", dockFrame, "BOTTOMRIGHT", 0, -4)
+		elseif nearBottom then
+			menuFrame:SetPoint("BOTTOMLEFT", dockFrame, "TOPLEFT", 0, 4)
+		else
+			menuFrame:SetPoint("TOPLEFT", dockFrame, "BOTTOMLEFT", 0, -4)
+		end
 		menuFrame:Show()
+		menuFrame:Raise()
 		RefreshMenu()
 	end
 	UpdateVisibility()
@@ -1075,7 +1105,7 @@ local function BuildDock()
 	f:SetClampedToScreen(true)
 	f:SetMovable(true)
 	f:EnableMouse(true)
-	SetBoxTbl(f, C_BG, C_BORDER)
+	SetBoxTbl(f, C_DOCK_BG, C_BORDER)
 	AddTopStripe(f, 1)
 
 	local db = GetDB()
