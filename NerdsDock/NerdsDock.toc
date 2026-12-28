@@ -3,7 +3,7 @@
 ## Notes: Unified obsidian dock bar for RaidRadar, WGAlarm, RaidLockout, RaidReplay, and ItemSense. Supports 1-3 rows, vertical mode, custom icons, reordering, combat auto-hide & mouseover fade.
 ## Author: Council of Nerds
 ## Version: 1.1.0
-## OptionalDeps: RaidRadar, WGAlarm, RaidLockout, RaidReplay, ItemSense, ElvUI
+## OptionalDeps: RaidRadar, WGAlarm, RaidLockout, RaidReplay, ItemSense, LivePing, ElvUI
 ## SavedVariables: NerdsDockDB
 
 NerdsDock.lua

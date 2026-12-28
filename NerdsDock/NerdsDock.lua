@@ -19,7 +19,21 @@ local floor, ceil, max, min = math.floor, math.ceil, math.max, math.min
 local format, lower = string.format, string.lower
 local tinsert, tremove = table.insert, table.remove
 
-local FONT_PATH  = "Fonts\\FRIZQT__.TTF"
+local function PickHUDFont()
+	if _G.ElvUI then
+		local E = _G.ElvUI[1]
+		if E and E.media and E.media.normFont then return E.media.normFont end
+	end
+	local probe = UIParent:CreateFontString(nil, "OVERLAY")
+	if probe:SetFont("Interface\\AddOns\\ElvUI\\Media\\Fonts\\PTSansNarrow.ttf", 11, "") then
+		probe:Hide()
+		return "Interface\\AddOns\\ElvUI\\Media\\Fonts\\PTSansNarrow.ttf"
+	end
+	probe:Hide()
+	return "Fonts\\ARIALN.TTF"
+end
+
+local FONT_PATH  = PickHUDFont()
 local WHITE_TEX  = "Interface\\Buttons\\WHITE8X8"
 local HANDLE_W   = 26
 local VHANDLE_H  = 18
@@ -33,35 +47,39 @@ local BACKDROP_1PX = {
 	insets   = { left = 0, right = 0, top = 0, bottom = 0 },
 }
 
--- Palette (Shared Council of Nerds Obsidian Design System)
-local C_BG       = { 0.047, 0.047, 0.059, 1.00 }
-local C_DOCK_BG  = { 0.047, 0.047, 0.059, 0.96 }
-local C_SURFACE  = { 0.075, 0.075, 0.094, 1.00 }
-local C_HOVER    = { 0.135, 0.138, 0.168, 1.00 }
-local C_BORDER   = { 0.155, 0.160, 0.195, 1.00 }
-local C_BDR_HI   = { 0.280, 0.300, 0.365, 1.00 }
-local C_ON_BG    = { 0.085, 0.190, 0.125, 1.00 }
-local C_ON_BDR   = { 0.200, 0.560, 0.340, 1.00 }
-local C_OFF_BG   = { 0.085, 0.088, 0.110, 1.00 }
-local C_OFF_BDR  = { 0.180, 0.188, 0.230, 1.00 }
-
 local function GetClassRGB()
 	local _, cf = UnitClass("player")
 	if cf == "PRIEST" then
-		return 0.48, 0.76, 0.98
+		if GetTalentTabInfo then
+			local _, _, p1 = GetTalentTabInfo(1)
+			local _, _, p2 = GetTalentTabInfo(2)
+			local _, _, p3 = GetTalentTabInfo(3)
+			if (p3 or 0) > (p1 or 0) and (p3 or 0) > (p2 or 0) then
+				return 0.68, 0.42, 0.98
+			end
+		end
+		return 0.96, 0.76, 0.26
 	end
 	local cc = cf and RAID_CLASS_COLORS and RAID_CLASS_COLORS[cf]
 	if cc then return cc.r, cc.g, cc.b end
-	return 0.22, 0.74, 0.97
+	return 0.28, 0.74, 0.98
 end
+
+local function GetClassHex()
+	local r, g, b = GetClassRGB()
+	return format("|cff%02x%02x%02x", floor(r * 255 + 0.5), floor(g * 255 + 0.5), floor(b * 255 + 0.5))
+end
+
+local MEDIA_DIR = "Interface\\AddOns\\NerdsDock\\Media\\"
 
 -- Known addon pill frames to dock automatically (default order)
 local DOCK_TARGETS = {
-	{ id = "RaidRadar",   frameName = "RaidRadarToggleBtn",   width = 76, label = "RaidRadar",   defaultWord = "RR", defaultIcon = "Interface\\Icons\\INV_Misc_Spyglass_03" },
-	{ id = "WGAlarm",     frameName = "WGAlarmPill",          width = 92, label = "WGAlarm",     defaultWord = "WA", defaultIcon = "Interface\\Icons\\Spell_Frost_ChainsOfIce" },
-	{ id = "RaidLockout", frameName = "RaidLockoutToggleBtn", width = 80, label = "RaidLockout", defaultWord = "RL", defaultIcon = "Interface\\Icons\\INV_Misc_Map_01" },
-	{ id = "RaidReplay",  frameName = "RaidReplayPill",       width = 84, label = "RaidReplay",  defaultWord = "RP", defaultIcon = "Interface\\Icons\\INV_Misc_Rune_07" },
-	{ id = "ItemSense",   frameName = "ItemSenseMiniPill",    width = 88, label = "ItemSense",   defaultWord = "IS", defaultIcon = "Interface\\Icons\\Ability_Warrior_OffensiveStance", hasNativeIcon = true },
+	{ id = "RaidRadar",   frameName = "RaidRadarToggleBtn",   width = 52, label = "RaidRadar",   defaultWord = "RR", defaultIcon = MEDIA_DIR .. "rr.tga", isGlyph = true },
+	{ id = "WGAlarm",     frameName = "WGAlarmPill",          width = 60, label = "WGAlarm",     defaultWord = "WA", defaultIcon = MEDIA_DIR .. "wa.tga", isGlyph = true },
+	{ id = "RaidLockout", frameName = "RaidLockoutToggleBtn", width = 52, label = "RaidLockout", defaultWord = "RL", defaultIcon = MEDIA_DIR .. "rl.tga", isGlyph = true },
+	{ id = "RaidReplay",  frameName = "RaidReplayPill",       width = 58, label = "RaidReplay",  defaultWord = "RP", defaultIcon = MEDIA_DIR .. "rp.tga", isGlyph = true },
+	{ id = "ItemSense",   frameName = "ItemSenseMiniPill",    width = 72, label = "ItemSense",   defaultWord = "IS", defaultIcon = MEDIA_DIR .. "is.tga", isGlyph = true, hasNativeIcon = true },
+	{ id = "LivePing",    frameName = "LivePingPill",         width = 58, label = "LivePing",    defaultWord = "LP", defaultIcon = MEDIA_DIR .. "lp.tga", isGlyph = true },
 }
 
 local TARGET_BY_ID = {}
@@ -90,7 +108,7 @@ local ICON_PRESETS = {
 	"Interface\\Icons\\Spell_Holy_MagicalSentry",
 	"Interface\\Icons\\Spell_Holy_SenseUndead",
 	"Interface\\Icons\\INV_Misc_Gem_01",
-	"Interface\\Icons\\INV_Misc_EnchantedScroll",
+	"Interface\\Icons\\INV_Scroll_03",
 	"Interface\\Icons\\Trade_Mining",
 	"Interface\\Icons\\Trade_Blacksmithing",
 	"Interface\\Icons\\Trade_Engineering",
@@ -141,52 +159,110 @@ local function GetDB()
 	if NerdsDockDB.scale == nil then NerdsDockDB.scale = 1.0 end
 	if type(NerdsDockDB.hidden) ~= "table" then NerdsDockDB.hidden = {} end
 	if type(NerdsDockDB.icons) ~= "table" then NerdsDockDB.icons = {} end
+	if not NerdsDockDB.glyphPackV1 then
+		-- One-time upgrade: clear old Blizzard icon overrides so all 6 new custom vector glyphs appear
+		NerdsDockDB.icons = {}
+		NerdsDockDB.glyphPackV1 = true
+	end
 	if type(NerdsDockDB.words) ~= "table" then NerdsDockDB.words = {} end
 	EnsureOrderTable(NerdsDockDB)
 	return NerdsDockDB
 end
 
--- Helpers -----------------------------------------------------------
+-- Helpers (Ultra-Minimal Compact HUD System) ------------------------
 
-local function SetBox(f, r, g, b, a, br, bg, bb, ba)
-	f:SetBackdrop(BACKDROP_1PX)
-	f:SetBackdropColor(r, g, b, a or 0.94)
-	f:SetBackdropBorderColor(br or C_BORDER[1], bg or C_BORDER[2], bb or C_BORDER[3], ba or 1)
+local function SetHUDFont(fs, size)
+	fs:SetFont(FONT_PATH, size, "")
+	fs:SetShadowOffset(1, -1)
+	fs:SetShadowColor(0, 0, 0, 0.85)
 end
 
-local function SetBoxTbl(f, bg, bd)
+local function ApplyHUDShell(f, glowH)
 	f:SetBackdrop(BACKDROP_1PX)
-	f:SetBackdropColor(bg[1], bg[2], bg[3], bg[4] or 1)
-	f:SetBackdropBorderColor(bd[1], bd[2], bd[3], bd[4] or 1)
-end
+	f:SetBackdropColor(0.045, 0.048, 0.062, 0.97)
+	f:SetBackdropBorderColor(0.14, 0.15, 0.19, 1)
 
-local function AddTopStripe(f, height)
+	local grad = f:CreateTexture(nil, "BACKGROUND")
+	grad:SetPoint("TOPLEFT", 1, -1)
+	grad:SetPoint("BOTTOMRIGHT", -1, 1)
+	grad:SetTexture(WHITE_TEX)
+	grad:SetGradientAlpha("VERTICAL", 0.032, 0.034, 0.046, 0.95, 0.072, 0.076, 0.098, 0.95)
+
+	local r, g, b = GetClassRGB()
+	if glowH and glowH > 0 then
+		local glow = f:CreateTexture(nil, "BORDER")
+		glow:SetHeight(glowH)
+		glow:SetPoint("TOPLEFT", 1, -1)
+		glow:SetPoint("TOPRIGHT", -1, -1)
+		glow:SetTexture(WHITE_TEX)
+		glow:SetGradientAlpha("VERTICAL", r, g, b, 0.0, r, g, b, 0.14)
+	end
+
 	local stripe = f:CreateTexture(nil, "OVERLAY")
-	stripe:SetHeight(height or 2)
+	stripe:SetHeight(1)
 	stripe:SetPoint("TOPLEFT", 1, -1)
 	stripe:SetPoint("TOPRIGHT", -1, -1)
 	stripe:SetTexture(WHITE_TEX)
-	local r, g, b = GetClassRGB()
-	stripe:SetVertexColor(r, g, b, 0.92)
+	stripe:SetVertexColor(r, g, b, 0.95)
 	return stripe
+end
+
+local function MakeGhostClose(parent, onClick)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetSize(20, 20)
+	local bg = b:CreateTexture(nil, "BACKGROUND")
+	bg:SetAllPoints(b)
+	bg:SetTexture(WHITE_TEX)
+	bg:SetVertexColor(0.85, 0.22, 0.24, 0)
+	local fs = b:CreateFontString(nil, "OVERLAY")
+	SetHUDFont(fs, 13)
+	fs:SetPoint("CENTER", 0, 0)
+	fs:SetText("×")
+	fs:SetTextColor(0.55, 0.58, 0.66)
+	b:SetScript("OnEnter", function()
+		bg:SetVertexColor(0.85, 0.22, 0.24, 0.24)
+		fs:SetTextColor(1, 0.55, 0.55)
+	end)
+	b:SetScript("OnLeave", function()
+		bg:SetVertexColor(0.85, 0.22, 0.24, 0)
+		fs:SetTextColor(0.55, 0.58, 0.66)
+	end)
+	b:SetScript("OnClick", onClick)
+	return b
+end
+
+local function MakeMinimalEdit(parent, w, h, fontSz)
+	local eb = CreateFrame("EditBox", nil, parent)
+	eb:SetSize(w, h)
+	eb:SetAutoFocus(false)
+	SetHUDFont(eb, fontSz or 10)
+	eb:SetTextInsets(5, 5, 0, 0)
+	eb:SetTextColor(0.92, 0.94, 0.98)
+	local bg = eb:CreateTexture(nil, "BACKGROUND")
+	bg:SetAllPoints(eb)
+	bg:SetTexture(WHITE_TEX)
+	bg:SetVertexColor(0, 0, 0, 0.36)
+	local line = eb:CreateTexture(nil, "OVERLAY")
+	line:SetHeight(1)
+	line:SetPoint("BOTTOMLEFT", 0, 0)
+	line:SetPoint("BOTTOMRIGHT", 0, 0)
+	line:SetTexture(WHITE_TEX)
+	line:SetVertexColor(1, 1, 1, 0.14)
+	eb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+	return eb
 end
 
 local function ResolveIconTexture(id)
 	local db = GetDB()
 	local custom = db.icons[id]
 	if custom and custom ~= "" then
-		return custom, true
+		return custom, true, false
 	end
-	local entry = dockedById[id]
 	local target = TARGET_BY_ID[id]
-	-- For ItemSense on "Auto", pull its live spec icon texture if available
-	if target and target.hasNativeIcon and entry and entry.pill and entry.pill.icon then
-		local liveTex = entry.pill.icon:GetTexture()
-		if liveTex and liveTex ~= "" then
-			return liveTex, false
-		end
+	if target and target.defaultIcon then
+		return target.defaultIcon, false, target.isGlyph == true
 	end
-	return target and target.defaultIcon or "Interface\\Icons\\INV_Misc_Gear_01", false
+	return "Interface\\Icons\\INV_Misc_Gear_01", false, false
 end
 
 local function ResolveWordBadge(id)
@@ -199,10 +275,11 @@ local function ResolveWordBadge(id)
 	end
 	local clean = string.upper(raw:gsub("%s+", "")):sub(1, 3)
 	if clean == "" then clean = "ND" end
+	local hex = GetClassHex()
 	if #clean >= 2 then
-		return "|cff38bdf8" .. clean:sub(1, 1) .. "|r|cfff1f5f9" .. clean:sub(2) .. "|r", clean, isCustom
+		return hex .. clean:sub(1, 1) .. "|r|cffe8edf5" .. clean:sub(2) .. "|r", clean, isCustom
 	end
-	return "|cff38bdf8" .. clean .. "|r", clean, isCustom
+	return hex .. clean .. "|r", clean, isCustom
 end
 
 local function ResolveUserIconInput(raw)
@@ -263,13 +340,30 @@ local function NeutralizePillLook(pill, target, slot)
 		if pill.shadow then pill.shadow:Hide() end
 		if pill.backdrop then pill.backdrop:Hide() end
 
-		-- Subtle unified hover highlight on the parent dock slot (works in Icon Only too!)
+		-- Subtle unified hover highlight + accent stripe on the parent dock slot
 		if pill.HookScript then
 			pill:HookScript("OnEnter", function()
-				if slot and slot.hoverBg then slot.hoverBg:Show() end
+				if not slot then return end
+				local r, g, b = GetClassRGB()
+				if slot.hoverBg then
+					slot.hoverBg:SetVertexColor(r, g, b, 0.16)
+					slot.hoverBg:Show()
+				end
+				if slot.hoverBar then
+					slot.hoverBar:SetVertexColor(r, g, b, 0.95)
+					slot.hoverBar:Show()
+				end
+				if slot.customIcon and slot._isGlyph then
+					slot.customIcon:SetVertexColor(r, g, b, 1.0)
+				end
 			end)
 			pill:HookScript("OnLeave", function()
-				if slot and slot.hoverBg then slot.hoverBg:Hide() end
+				if not slot then return end
+				if slot.hoverBg then slot.hoverBg:Hide() end
+				if slot.hoverBar then slot.hoverBar:Hide() end
+				if slot.customIcon and slot._isGlyph then
+					slot.customIcon:SetVertexColor(0.84, 0.87, 0.93, 0.95)
+				end
 			end)
 		end
 	end
@@ -320,7 +414,7 @@ local function AcquireDivider(idx)
 	if not tex then
 		tex = dockFrame:CreateTexture(nil, "OVERLAY")
 		tex:SetTexture(WHITE_TEX)
-		tex:SetVertexColor(0.18, 0.19, 0.24, 1)
+		tex:SetVertexColor(1, 1, 1, 0.06)
 		divPool[idx] = tex
 	end
 	tex:ClearAllPoints()
@@ -339,6 +433,153 @@ end
 local RefreshMenu
 local RefreshSettings
 
+-- Minimal HUD Controls ----------------------------------------------
+
+local function MakeSegButton(parent, w, h, label, onClick)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetSize(w, h)
+	local fill = b:CreateTexture(nil, "BACKGROUND")
+	fill:SetAllPoints(b)
+	fill:SetTexture(WHITE_TEX)
+	fill:SetVertexColor(1, 1, 1, 0.04)
+	b._fill = fill
+
+	local ul = b:CreateTexture(nil, "OVERLAY")
+	ul:SetHeight(2)
+	ul:SetPoint("BOTTOMLEFT", 2, 0)
+	ul:SetPoint("BOTTOMRIGHT", -2, 0)
+	ul:SetTexture(WHITE_TEX)
+	ul:Hide()
+	b._ul = ul
+
+	local fs = b:CreateFontString(nil, "OVERLAY")
+	SetHUDFont(fs, 10)
+	fs:SetPoint("CENTER", 0, 0)
+	fs:SetText(label)
+	b.fs = fs
+	b._active = false
+
+	b.SetActive = function(self, active)
+		self._active = active
+		if active then
+			local r, g, bC = GetClassRGB()
+			self._fill:SetVertexColor(r, g, bC, 0.24)
+			self._ul:SetVertexColor(r, g, bC, 1.0)
+			self._ul:Show()
+			self.fs:SetTextColor(1, 1, 1)
+		else
+			self._fill:SetVertexColor(1, 1, 1, 0.055)
+			self._ul:Hide()
+			self.fs:SetTextColor(0.76, 0.80, 0.87)
+		end
+	end
+
+	b:SetScript("OnEnter", function(self)
+		if not self._active then
+			self._fill:SetVertexColor(1, 1, 1, 0.10)
+			self.fs:SetTextColor(0.95, 0.97, 1)
+		end
+	end)
+	b:SetScript("OnLeave", function(self)
+		self:SetActive(self._active)
+	end)
+	b:SetScript("OnClick", onClick)
+	return b
+end
+
+local function MakeSwitchPill(parent, w, h, onClick)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetSize(w, h)
+	local fill = b:CreateTexture(nil, "BACKGROUND")
+	fill:SetAllPoints(b)
+	fill:SetTexture(WHITE_TEX)
+	fill:SetVertexColor(1, 1, 1, 0.04)
+	b._fill = fill
+
+	local dot = b:CreateTexture(nil, "OVERLAY")
+	dot:SetSize(5, 5)
+	dot:SetPoint("LEFT", 7, 0)
+	dot:SetTexture(WHITE_TEX)
+	b._dot = dot
+
+	local fs = b:CreateFontString(nil, "OVERLAY")
+	SetHUDFont(fs, 9.5)
+	fs:SetPoint("LEFT", dot, "RIGHT", 5, 0)
+	b.fs = fs
+	b._on = false
+
+	b.SetOn = function(self, on)
+		self._on = on and true or false
+		if self._on then
+			self._fill:SetVertexColor(0.18, 0.78, 0.44, 0.14)
+			self._dot:SetVertexColor(0.28, 0.92, 0.54, 1)
+			self.fs:SetTextColor(0.45, 0.95, 0.64)
+			self.fs:SetText("ON")
+		else
+			self._fill:SetVertexColor(1, 1, 1, 0.055)
+			self._dot:SetVertexColor(0.55, 0.59, 0.68, 0.9)
+			self.fs:SetTextColor(0.70, 0.74, 0.82)
+			self.fs:SetText("OFF")
+		end
+	end
+
+	b:SetScript("OnEnter", function(self)
+		if self._on then
+			self._fill:SetVertexColor(0.18, 0.78, 0.44, 0.24)
+		else
+			self._fill:SetVertexColor(1, 1, 1, 0.10)
+		end
+	end)
+	b:SetScript("OnLeave", function(self)
+		self:SetOn(self._on)
+	end)
+	b:SetScript("OnClick", onClick)
+	return b
+end
+
+local function MakeSmallBtn(parent, w, h, label, onClick)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetSize(w, h)
+	local fill = b:CreateTexture(nil, "BACKGROUND")
+	fill:SetAllPoints(b)
+	fill:SetTexture(WHITE_TEX)
+	fill:SetVertexColor(1, 1, 1, 0.055)
+	b._fill = fill
+
+	local fs = b:CreateFontString(nil, "OVERLAY")
+	SetHUDFont(fs, 10)
+	fs:SetPoint("CENTER", 0, 0)
+	fs:SetText(label)
+	fs:SetTextColor(0.82, 0.85, 0.91)
+	b.fs = fs
+	b:SetScript("OnEnter", function(self)
+		self._fill:SetVertexColor(1, 1, 1, 0.12)
+		self.fs:SetTextColor(1, 1, 1)
+	end)
+	b:SetScript("OnLeave", function(self)
+		self._fill:SetVertexColor(1, 1, 1, 0.055)
+		self.fs:SetTextColor(0.82, 0.85, 0.91)
+	end)
+	b:SetScript("OnClick", onClick)
+	return b
+end
+
+local function MakeSectionTitle(parent, yOff, text)
+	local fs = parent:CreateFontString(nil, "OVERLAY")
+	SetHUDFont(fs, 9)
+	fs:SetPoint("TOPLEFT", 12, yOff)
+	fs:SetTextColor(0.46, 0.50, 0.58)
+	fs:SetText(text)
+
+	local line = parent:CreateTexture(nil, "OVERLAY")
+	line:SetHeight(1)
+	line:SetPoint("TOPLEFT", 12, yOff - 12)
+	line:SetPoint("TOPRIGHT", -12, yOff - 12)
+	line:SetTexture(WHITE_TEX)
+	line:SetVertexColor(1, 1, 1, 0.06)
+	return fs
+end
+
 -- Icon Picker Popup -------------------------------------------------
 
 local function CloseIconPicker()
@@ -348,72 +589,72 @@ end
 local function OpenIconPicker(addonId, anchorBtn)
 	if not iconPicker then
 		local p = CreateFrame("Frame", "NerdsDockIconPicker", UIParent)
-		p:SetSize(236, 232)
+		p:SetSize(228, 276)
 		p:SetFrameStrata("FULLSCREEN_DIALOG")
 		p:SetToplevel(true)
 		p:SetClampedToScreen(true)
 		p:EnableMouse(true)
-		SetBoxTbl(p, C_BG, C_BDR_HI)
-		AddTopStripe(p, 2)
+		ApplyHUDShell(p, 28)
 		tinsert(UISpecialFrames, "NerdsDockIconPicker")
 
 		local title = p:CreateFontString(nil, "OVERLAY")
-		title:SetFont(FONT_PATH, 11, "")
-		title:SetPoint("TOPLEFT", 10, -10)
-		title:SetTextColor(0.92, 0.93, 0.96)
+		SetHUDFont(title, 11.5)
+		title:SetPoint("TOPLEFT", 12, -8)
+		title:SetTextColor(0.94, 0.96, 0.99)
 		p.title = title
 
-		local closeBtn = CreateFrame("Button", nil, p)
-		closeBtn:SetSize(18, 18)
-		closeBtn:SetPoint("TOPRIGHT", -6, -7)
-		SetBoxTbl(closeBtn, C_SURFACE, C_BORDER)
-		local cFS = closeBtn:CreateFontString(nil, "OVERLAY")
-		cFS:SetFont(FONT_PATH, 10, "")
-		cFS:SetPoint("CENTER", 0, 0)
-		cFS:SetText("X")
-		cFS:SetTextColor(0.75, 0.77, 0.82)
-		closeBtn:SetScript("OnEnter", function(self) self:SetBackdropColor(0.28, 0.12, 0.14, 1) end)
-		closeBtn:SetScript("OnLeave", function(self) SetBoxTbl(self, C_SURFACE, C_BORDER) end)
-		closeBtn:SetScript("OnClick", function() p:Hide() end)
+		local closeBtn = MakeGhostClose(p, function() p:Hide() end)
+		closeBtn:SetPoint("TOPRIGHT", -5, -4)
+
+		local hSep = p:CreateTexture(nil, "ARTWORK")
+		hSep:SetHeight(1)
+		hSep:SetPoint("TOPLEFT", 0, -26)
+		hSep:SetPoint("TOPRIGHT", 0, -26)
+		hSep:SetTexture(WHITE_TEX)
+		hSep:SetVertexColor(1, 1, 1, 0.06)
 
 		-- 6 x 4 Preset Icon Grid
 		p.cells = {}
 		local COLS = 6
-		local SZ   = 30
-		local GAP  = 5
+		local SZ   = 29
+		local GAP  = 6
 		for i = 1, #ICON_PRESETS do
 			local row = floor((i - 1) / COLS)
 			local col = (i - 1) % COLS
 			local b = CreateFrame("Button", nil, p)
 			b:SetSize(SZ, SZ)
-			b:SetPoint("TOPLEFT", 14 + col * (SZ + GAP), -32 - row * (SZ + GAP))
-			SetBoxTbl(b, C_SURFACE, C_BORDER)
+			b:SetPoint("TOPLEFT", 12 + col * (SZ + GAP), -33 - row * (SZ + GAP))
+
+			local bg = b:CreateTexture(nil, "BACKGROUND")
+			bg:SetAllPoints(b)
+			bg:SetTexture(WHITE_TEX)
+			bg:SetVertexColor(1, 1, 1, 0.05)
+			b._bg = bg
 
 			local ic = b:CreateTexture(nil, "ARTWORK")
-			ic:SetPoint("TOPLEFT", 3, -3)
-			ic:SetPoint("BOTTOMRIGHT", -3, 3)
+			ic:SetPoint("TOPLEFT", 2, -2)
+			ic:SetPoint("BOTTOMRIGHT", -2, 2)
 			ic:SetTexture(ICON_PRESETS[i])
 			ic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 			b.iconPath = ICON_PRESETS[i]
 
 			b:SetScript("OnEnter", function(self)
 				local r, g, bC = GetClassRGB()
-				self:SetBackdropBorderColor(r, g, bC, 1)
+				self._bg:SetVertexColor(r, g, bC, 0.85)
 			end)
 			b:SetScript("OnLeave", function(self)
 				local db = GetDB()
 				if p.targetId and db.icons[p.targetId] == self.iconPath then
 					local r, g, bC = GetClassRGB()
-					self:SetBackdropBorderColor(r, g, bC, 1)
+					self._bg:SetVertexColor(r, g, bC, 0.85)
 				else
-					self:SetBackdropBorderColor(C_BORDER[1], C_BORDER[2], C_BORDER[3], 1)
+					self._bg:SetVertexColor(1, 1, 1, 0.05)
 				end
 			end)
 			b:SetScript("OnClick", function(self)
 				if not p.targetId then return end
 				local db = GetDB()
 				db.icons[p.targetId] = self.iconPath
-				-- If user is still in DEFAULT mode and picked an icon for a non-native icon addon, it renders automatically!
 				ND:Layout()
 				if RefreshSettings then RefreshSettings() end
 				p:Hide()
@@ -423,33 +664,14 @@ local function OpenIconPicker(addonId, anchorBtn)
 
 		-- Custom SpellID / ItemID / Icon name input row
 		local lbl = p:CreateFontString(nil, "OVERLAY")
-		lbl:SetFont(FONT_PATH, 9, "")
-		lbl:SetPoint("TOPLEFT", 14, -176)
-		lbl:SetTextColor(0.62, 0.65, 0.72)
-		lbl:SetText("Custom SpellID, ItemID, or Icon Name:")
+		SetHUDFont(lbl, 9)
+		lbl:SetPoint("TOPLEFT", 12, -174)
+		lbl:SetTextColor(0.48, 0.52, 0.60)
+		lbl:SetText("SPELL ID / ITEM ID / ICON")
 
-		local eb = CreateFrame("EditBox", nil, p)
-		eb:SetSize(148, 20)
-		eb:SetPoint("TOPLEFT", 14, -192)
-		eb:SetAutoFocus(false)
-		eb:SetFont(FONT_PATH, 9.5, "")
-		eb:SetTextInsets(5, 5, 0, 0)
-		eb:SetTextColor(0.92, 0.94, 0.98)
-		SetBoxTbl(eb, C_SURFACE, C_BORDER)
-		eb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+		local eb = MakeMinimalEdit(p, 146, 20, 10)
+		eb:SetPoint("TOPLEFT", 12, -188)
 		p.editBox = eb
-
-		local applyBtn = CreateFrame("Button", nil, p)
-		applyBtn:SetSize(56, 20)
-		applyBtn:SetPoint("LEFT", eb, "RIGHT", 4, 0)
-		SetBoxTbl(applyBtn, C_SURFACE, C_BDR_HI)
-		local aFS = applyBtn:CreateFontString(nil, "OVERLAY")
-		aFS:SetFont(FONT_PATH, 9.5, "")
-		aFS:SetPoint("CENTER", 0, 0)
-		aFS:SetText("Apply")
-		aFS:SetTextColor(0.90, 0.92, 0.96)
-		applyBtn:SetScript("OnEnter", function(self) SetBoxTbl(self, C_HOVER, C_BDR_HI) end)
-		applyBtn:SetScript("OnLeave", function(self) SetBoxTbl(self, C_SURFACE, C_BDR_HI) end)
 
 		local function ApplyCustom()
 			if not p.targetId then return end
@@ -464,7 +686,8 @@ local function OpenIconPicker(addonId, anchorBtn)
 				DEFAULT_CHAT_FRAME:AddMessage("|cff38bdf8[NerdsDock]|r Could not resolve SpellID/ItemID/icon name.")
 			end
 		end
-		applyBtn:SetScript("OnClick", ApplyCustom)
+		local applyBtn = MakeSmallBtn(p, 52, 20, "Apply", ApplyCustom)
+		applyBtn:SetPoint("LEFT", eb, "RIGHT", 6, 0)
 		eb:SetScript("OnEnterPressed", function(self)
 			self:ClearFocus()
 			ApplyCustom()
@@ -472,34 +695,15 @@ local function OpenIconPicker(addonId, anchorBtn)
 
 		-- Word Icon input row (e.g. RR, WA, RL, RP, IS — 1st letter blue, 2nd white)
 		local wLbl = p:CreateFontString(nil, "OVERLAY")
-		wLbl:SetFont(FONT_PATH, 9, "")
-		wLbl:SetPoint("TOPLEFT", 14, -220)
-		wLbl:SetTextColor(0.62, 0.65, 0.72)
-		wLbl:SetText("Word Icon (1-3 letters, Blue + White):")
+		SetHUDFont(wLbl, 9)
+		wLbl:SetPoint("TOPLEFT", 12, -214)
+		wLbl:SetTextColor(0.48, 0.52, 0.60)
+		wLbl:SetText("WORD BADGE (1-3 LETTERS)")
 
-		local web = CreateFrame("EditBox", nil, p)
-		web:SetSize(74, 20)
-		web:SetPoint("TOPLEFT", 14, -236)
-		web:SetAutoFocus(false)
+		local web = MakeMinimalEdit(p, 74, 20, 10)
+		web:SetPoint("TOPLEFT", 12, -228)
 		web:SetMaxLetters(3)
-		web:SetFont(FONT_PATH, 10, "")
-		web:SetTextInsets(5, 5, 0, 0)
-		web:SetTextColor(0.92, 0.94, 0.98)
-		SetBoxTbl(web, C_SURFACE, C_BORDER)
-		web:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
 		p.wordBox = web
-
-		local wApply = CreateFrame("Button", nil, p)
-		wApply:SetSize(64, 20)
-		wApply:SetPoint("LEFT", web, "RIGHT", 4, 0)
-		SetBoxTbl(wApply, C_SURFACE, C_BDR_HI)
-		local waFS = wApply:CreateFontString(nil, "OVERLAY")
-		waFS:SetFont(FONT_PATH, 9.5, "")
-		waFS:SetPoint("CENTER", 0, 0)
-		waFS:SetText("Use Word")
-		waFS:SetTextColor(0.90, 0.92, 0.96)
-		wApply:SetScript("OnEnter", function(self) SetBoxTbl(self, C_HOVER, C_BDR_HI) end)
-		wApply:SetScript("OnLeave", function(self) SetBoxTbl(self, C_SURFACE, C_BDR_HI) end)
 
 		local function ApplyWord()
 			if not p.targetId then return end
@@ -515,25 +719,14 @@ local function OpenIconPicker(addonId, anchorBtn)
 			if RefreshSettings then RefreshSettings() end
 			p:Hide()
 		end
-		wApply:SetScript("OnClick", ApplyWord)
+		local wApply = MakeSmallBtn(p, 58, 20, "Use Word", ApplyWord)
+		wApply:SetPoint("LEFT", web, "RIGHT", 6, 0)
 		web:SetScript("OnEnterPressed", function(self)
 			self:ClearFocus()
 			ApplyWord()
 		end)
 
-		-- Reset to Auto / Default button
-		local defBtn = CreateFrame("Button", nil, p)
-		defBtn:SetSize(112, 18)
-		defBtn:SetPoint("BOTTOMLEFT", 14, 7)
-		SetBoxTbl(defBtn, C_OFF_BG, C_OFF_BDR)
-		local dFS = defBtn:CreateFontString(nil, "OVERLAY")
-		dFS:SetFont(FONT_PATH, 9, "")
-		dFS:SetPoint("CENTER", 0, 0)
-		dFS:SetText("Reset Icon & Word")
-		dFS:SetTextColor(0.75, 0.78, 0.85)
-		defBtn:SetScript("OnEnter", function(self) SetBoxTbl(self, C_HOVER, C_BDR_HI) end)
-		defBtn:SetScript("OnLeave", function(self) SetBoxTbl(self, C_OFF_BG, C_OFF_BDR) end)
-		defBtn:SetScript("OnClick", function()
+		local defBtn = MakeSmallBtn(p, 60, 20, "Reset", function()
 			if not p.targetId then return end
 			local db = GetDB()
 			db.icons[p.targetId] = nil
@@ -542,8 +735,8 @@ local function OpenIconPicker(addonId, anchorBtn)
 			if RefreshSettings then RefreshSettings() end
 			p:Hide()
 		end)
+		defBtn:SetPoint("LEFT", wApply, "RIGHT", 6, 0)
 
-		p:SetHeight(290)
 		p:Hide()
 		iconPicker = p
 	end
@@ -556,7 +749,7 @@ local function OpenIconPicker(addonId, anchorBtn)
 
 	iconPicker.targetId = addonId
 	local t = TARGET_BY_ID[addonId]
-	iconPicker.title:SetText("Icon: " .. (t and t.label or addonId))
+	iconPicker.title:SetText("Icon · " .. (t and t.label or addonId))
 
 	local db = GetDB()
 	local cur = db.icons[addonId] or ""
@@ -567,9 +760,9 @@ local function OpenIconPicker(addonId, anchorBtn)
 	for i = 1, #iconPicker.cells do
 		local c = iconPicker.cells[i]
 		if cur ~= "" and c.iconPath == cur then
-			c:SetBackdropBorderColor(r, g, bC, 1)
+			c._bg:SetVertexColor(r, g, bC, 0.85)
 		else
-			c:SetBackdropBorderColor(C_BORDER[1], C_BORDER[2], C_BORDER[3], 1)
+			c._bg:SetVertexColor(1, 1, 1, 0.05)
 		end
 	end
 
@@ -577,7 +770,7 @@ local function OpenIconPicker(addonId, anchorBtn)
 	if settingsFrame and settingsFrame:IsShown() then
 		local uiW = UIParent:GetWidth() or 1280
 		local rightEdge = (settingsFrame:GetRight() or 0) * (settingsFrame:GetEffectiveScale() / UIParent:GetEffectiveScale())
-		if rightEdge + 245 > uiW then
+		if rightEdge + 236 > uiW then
 			iconPicker:SetPoint("TOPRIGHT", settingsFrame, "TOPLEFT", -6, 0)
 		else
 			iconPicker:SetPoint("TOPLEFT", settingsFrame, "TOPRIGHT", 6, 0)
@@ -589,116 +782,6 @@ local function OpenIconPicker(addonId, anchorBtn)
 	end
 	iconPicker:Show()
 	iconPicker:Raise()
-end
-
--- Full Obsidian Settings Panel (/dock) ------------------------------
-
-local function MakeSegButton(parent, w, h, label, onClick)
-	local b = CreateFrame("Button", nil, parent)
-	b:SetSize(w, h)
-	SetBoxTbl(b, C_SURFACE, C_BORDER)
-	local fs = b:CreateFontString(nil, "OVERLAY")
-	fs:SetFont(FONT_PATH, 9.5, "")
-	fs:SetPoint("CENTER", 0, 0)
-	fs:SetText(label)
-	b.fs = fs
-	b._active = false
-
-	b.SetActive = function(self, active)
-		self._active = active
-		if active then
-			local r, g, bC = GetClassRGB()
-			self:SetBackdropColor(r * 0.22 + 0.05, g * 0.22 + 0.05, bC * 0.22 + 0.06, 1)
-			self:SetBackdropBorderColor(r, g, bC, 0.95)
-			self.fs:SetTextColor(1, 1, 1)
-		else
-			SetBoxTbl(self, C_SURFACE, C_BORDER)
-			self.fs:SetTextColor(0.68, 0.71, 0.77)
-		end
-	end
-
-	b:SetScript("OnEnter", function(self)
-		if not self._active then
-			SetBoxTbl(self, C_HOVER, C_BDR_HI)
-			self.fs:SetTextColor(0.92, 0.94, 0.98)
-		end
-	end)
-	b:SetScript("OnLeave", function(self)
-		self:SetActive(self._active)
-	end)
-	b:SetScript("OnClick", onClick)
-	return b
-end
-
-local function MakeSwitchPill(parent, w, h, onClick)
-	local b = CreateFrame("Button", nil, parent)
-	b:SetSize(w, h)
-	SetBoxTbl(b, C_OFF_BG, C_OFF_BDR)
-	local fs = b:CreateFontString(nil, "OVERLAY")
-	fs:SetFont(FONT_PATH, 9, "")
-	fs:SetPoint("CENTER", 0, 0)
-	b.fs = fs
-	b._on = false
-
-	b.SetOn = function(self, on)
-		self._on = on and true or false
-		if self._on then
-			SetBoxTbl(self, C_ON_BG, C_ON_BDR)
-			self.fs:SetTextColor(0.45, 0.92, 0.62)
-			self.fs:SetText("ON")
-		else
-			SetBoxTbl(self, C_OFF_BG, C_OFF_BDR)
-			self.fs:SetTextColor(0.55, 0.58, 0.65)
-			self.fs:SetText("OFF")
-		end
-	end
-
-	b:SetScript("OnEnter", function(self)
-		self:SetBackdropBorderColor(C_BDR_HI[1], C_BDR_HI[2], C_BDR_HI[3], 1)
-	end)
-	b:SetScript("OnLeave", function(self)
-		self:SetOn(self._on)
-	end)
-	b:SetScript("OnClick", onClick)
-	return b
-end
-
-local function MakeSmallBtn(parent, w, h, label, onClick)
-	local b = CreateFrame("Button", nil, parent)
-	b:SetSize(w, h)
-	SetBoxTbl(b, C_SURFACE, C_BORDER)
-	local fs = b:CreateFontString(nil, "OVERLAY")
-	fs:SetFont(FONT_PATH, 9.5, "")
-	fs:SetPoint("CENTER", 0, 0)
-	fs:SetText(label)
-	fs:SetTextColor(0.82, 0.84, 0.89)
-	b.fs = fs
-	b:SetScript("OnEnter", function(self)
-		SetBoxTbl(self, C_HOVER, C_BDR_HI)
-		self.fs:SetTextColor(1, 1, 1)
-	end)
-	b:SetScript("OnLeave", function(self)
-		SetBoxTbl(self, C_SURFACE, C_BORDER)
-		self.fs:SetTextColor(0.82, 0.84, 0.89)
-	end)
-	b:SetScript("OnClick", onClick)
-	return b
-end
-
-local function MakeSectionTitle(parent, yOff, text)
-	local fs = parent:CreateFontString(nil, "OVERLAY")
-	fs:SetFont(FONT_PATH, 10, "")
-	fs:SetPoint("TOPLEFT", 14, yOff)
-	fs:SetTextColor(0.60, 0.64, 0.72)
-	fs:SetText(text)
-
-	local line = parent:CreateTexture(nil, "OVERLAY")
-	line:SetHeight(1)
-	line:SetPoint("TOPLEFT", 14, yOff - 14)
-	line:SetPoint("TOPRIGHT", -14, yOff - 14)
-	line:SetTexture(WHITE_TEX)
-	line:SetVertexColor(0.15, 0.16, 0.20, 1)
-	return fs
 end
 
 RefreshSettings = function()
@@ -731,7 +814,7 @@ RefreshSettings = function()
 			rowUI.addonId = id
 			local isDetected = dockedById[id] ~= nil
 			local isVisible  = not db.hidden[id]
-			local tex, isCustomIcon = ResolveIconTexture(id)
+			local tex, isCustomIcon, isGlyph = ResolveIconTexture(id)
 			local coloredWord, _, isCustomWord = ResolveWordBadge(id)
 
 			rowUI.idxFS:SetText(tostring(idx))
@@ -742,6 +825,13 @@ RefreshSettings = function()
 			else
 				rowUI.wordFS:Hide()
 				rowUI.iconTex:SetTexture(tex)
+				if isGlyph then
+					rowUI.iconTex:SetTexCoord(0, 1, 0, 1)
+					rowUI.iconTex:SetVertexColor(0.86, 0.89, 0.95, 0.95)
+				else
+					rowUI.iconTex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+					rowUI.iconTex:SetVertexColor(1, 1, 1, 1)
+				end
 				rowUI.iconTex:Show()
 			end
 			rowUI.nameFS:SetText(t.label)
@@ -769,7 +859,7 @@ end
 local function BuildSettingsFrame()
 	if settingsFrame then return settingsFrame end
 	local f = CreateFrame("Frame", "NerdsDockSettings", UIParent)
-	f:SetSize(356, 408)
+	f:SetSize(348, 408)
 	f:SetPoint("CENTER", UIParent, "CENTER", 0, 30)
 	f:SetFrameStrata("HIGH")
 	f:SetToplevel(true)
@@ -779,8 +869,7 @@ local function BuildSettingsFrame()
 	f:RegisterForDrag("LeftButton")
 	f:SetScript("OnDragStart", f.StartMoving)
 	f:SetScript("OnDragStop", f.StopMovingOrSizing)
-	SetBoxTbl(f, C_BG, C_BDR_HI)
-	AddTopStripe(f, 2)
+	ApplyHUDShell(f, 34)
 	tinsert(UISpecialFrames, "NerdsDockSettings")
 
 	f:SetScript("OnHide", function()
@@ -788,39 +877,36 @@ local function BuildSettingsFrame()
 		UpdateVisibility()
 	end)
 
-	-- Header
+	-- Borderless Header
 	local title = f:CreateFontString(nil, "OVERLAY")
-	title:SetFont(FONT_PATH, 13, "")
-	title:SetPoint("TOPLEFT", 14, -12)
-	title:SetTextColor(0.95, 0.96, 0.99)
+	SetHUDFont(title, 13.5)
+	title:SetPoint("TOPLEFT", 12, -8)
+	title:SetTextColor(0.96, 0.97, 0.99)
 	title:SetText("NerdsDock")
 
 	local sub = f:CreateFontString(nil, "OVERLAY")
-	sub:SetFont(FONT_PATH, 9.5, "")
-	sub:SetPoint("LEFT", title, "RIGHT", 7, -1)
-	sub:SetTextColor(0.54, 0.58, 0.66)
-	sub:SetText("Rows, Icons & Bar Settings")
+	SetHUDFont(sub, 10)
+	sub:SetPoint("LEFT", title, "RIGHT", 6, -1)
+	sub:SetTextColor(0.48, 0.52, 0.60)
+	sub:SetText("Layout & Icons")
 
-	local closeBtn = CreateFrame("Button", nil, f)
-	closeBtn:SetSize(20, 20)
-	closeBtn:SetPoint("TOPRIGHT", -10, -10)
-	SetBoxTbl(closeBtn, C_SURFACE, C_BORDER)
-	local cFS = closeBtn:CreateFontString(nil, "OVERLAY")
-	cFS:SetFont(FONT_PATH, 11, "")
-	cFS:SetPoint("CENTER", 0, 0)
-	cFS:SetText("×")
-	cFS:SetTextColor(0.75, 0.78, 0.84)
-	closeBtn:SetScript("OnEnter", function(self) self:SetBackdropColor(0.28, 0.12, 0.14, 1) end)
-	closeBtn:SetScript("OnLeave", function(self) SetBoxTbl(self, C_SURFACE, C_BORDER) end)
-	closeBtn:SetScript("OnClick", function() f:Hide() end)
+	local closeBtn = MakeGhostClose(f, function() f:Hide() end)
+	closeBtn:SetPoint("TOPRIGHT", -6, -5)
 
-	-- SECTION 1: ROWS & LAYOUT
-	MakeSectionTitle(f, -40, "BAR LAYOUT & ROWS")
+	local hLine = f:CreateTexture(nil, "ARTWORK")
+	hLine:SetHeight(1)
+	hLine:SetPoint("TOPLEFT", 0, -29)
+	hLine:SetPoint("TOPRIGHT", 0, -29)
+	hLine:SetTexture(WHITE_TEX)
+	hLine:SetVertexColor(1, 1, 1, 0.06)
+
+	-- SECTION 1: LAYOUT
+	MakeSectionTitle(f, -37, "LAYOUT")
 
 	local rowLbl = f:CreateFontString(nil, "OVERLAY")
-	rowLbl:SetFont(FONT_PATH, 10, "")
-	rowLbl:SetPoint("TOPLEFT", 14, -64)
-	rowLbl:SetTextColor(0.84, 0.86, 0.91)
+	SetHUDFont(rowLbl, 10.5)
+	rowLbl:SetPoint("TOPLEFT", 12, -59)
+	rowLbl:SetTextColor(0.74, 0.78, 0.85)
 	rowLbl:SetText("Rows")
 
 	local rowOpts = {
@@ -832,21 +918,21 @@ local function BuildSettingsFrame()
 	f.rowBtns = {}
 	for i = 1, #rowOpts do
 		local opt = rowOpts[i]
-		local b = MakeSegButton(f, 58, 22, opt.lbl, function()
+		local b = MakeSegButton(f, 59, 21, opt.lbl, function()
 			local db = GetDB()
 			db.rows = opt.val
 			ND:Layout()
 			RefreshSettings()
 		end)
-		b:SetPoint("TOPLEFT", 98 + (i - 1) * 61, -59)
+		b:SetPoint("TOPLEFT", 90 + (i - 1) * 62, -54)
 		f.rowBtns[i] = b
 	end
 
 	local modeLbl = f:CreateFontString(nil, "OVERLAY")
-	modeLbl:SetFont(FONT_PATH, 10, "")
-	modeLbl:SetPoint("TOPLEFT", 14, -93)
-	modeLbl:SetTextColor(0.84, 0.86, 0.91)
-	modeLbl:SetText("Icon Style")
+	SetHUDFont(modeLbl, 10.5)
+	modeLbl:SetPoint("TOPLEFT", 12, -85)
+	modeLbl:SetTextColor(0.74, 0.78, 0.85)
+	modeLbl:SetText("Style")
 
 	local modeOpts = {
 		{ val = "DEFAULT",   lbl = "Default" },
@@ -857,22 +943,22 @@ local function BuildSettingsFrame()
 	f.modeBtns = {}
 	for i = 1, #modeOpts do
 		local opt = modeOpts[i]
-		local b = MakeSegButton(f, 58, 22, opt.lbl, function()
+		local b = MakeSegButton(f, 59, 21, opt.lbl, function()
 			local db = GetDB()
 			db.displayMode = opt.val
 			ND:Layout()
 			RefreshSettings()
 		end)
-		b:SetPoint("TOPLEFT", 98 + (i - 1) * 61, -88)
+		b:SetPoint("TOPLEFT", 90 + (i - 1) * 62, -80)
 		f.modeBtns[i] = b
 	end
 
 	-- Scale + Combat + Fade compact strip
 	local scLbl = f:CreateFontString(nil, "OVERLAY")
-	scLbl:SetFont(FONT_PATH, 10, "")
-	scLbl:SetPoint("TOPLEFT", 14, -123)
-	scLbl:SetTextColor(0.84, 0.86, 0.91)
-	scLbl:SetText("Bar Scale")
+	SetHUDFont(scLbl, 10.5)
+	scLbl:SetPoint("TOPLEFT", 12, -112)
+	scLbl:SetTextColor(0.74, 0.78, 0.85)
+	scLbl:SetText("Scale")
 
 	local scMinus = MakeSmallBtn(f, 22, 20, "-", function()
 		local db = GetDB()
@@ -880,14 +966,14 @@ local function BuildSettingsFrame()
 		ND:Layout()
 		RefreshSettings()
 	end)
-	scMinus:SetPoint("TOPLEFT", 98, -119)
+	scMinus:SetPoint("TOPLEFT", 90, -108)
 
 	local scVal = f:CreateFontString(nil, "OVERLAY")
-	scVal:SetFont(FONT_PATH, 10, "")
-	scVal:SetPoint("LEFT", scMinus, "RIGHT", 6, 0)
+	SetHUDFont(scVal, 10.5)
+	scVal:SetPoint("LEFT", scMinus, "RIGHT", 4, 0)
 	scVal:SetWidth(38)
 	scVal:SetJustifyH("CENTER")
-	scVal:SetTextColor(0.92, 0.94, 0.98)
+	scVal:SetTextColor(0.94, 0.96, 0.99)
 	f.scaleVal = scVal
 
 	local scPlus = MakeSmallBtn(f, 22, 20, "+", function()
@@ -896,60 +982,74 @@ local function BuildSettingsFrame()
 		ND:Layout()
 		RefreshSettings()
 	end)
-	scPlus:SetPoint("LEFT", scVal, "RIGHT", 6, 0)
+	scPlus:SetPoint("LEFT", scVal, "RIGHT", 4, 0)
 
 	local cLbl = f:CreateFontString(nil, "OVERLAY")
-	cLbl:SetFont(FONT_PATH, 9.5, "")
-	cLbl:SetPoint("TOPLEFT", 14, -152)
-	cLbl:SetTextColor(0.80, 0.82, 0.88)
-	cLbl:SetText("Hide in Combat")
+	SetHUDFont(cLbl, 10)
+	cLbl:SetPoint("TOPLEFT", 12, -140)
+	cLbl:SetTextColor(0.70, 0.74, 0.82)
+	cLbl:SetText("Hide Combat")
 
-	f.swCombat = MakeSwitchPill(f, 44, 20, function()
+	f.swCombat = MakeSwitchPill(f, 44, 19, function()
 		local db = GetDB()
 		db.hideInCombat = not db.hideInCombat
 		UpdateVisibility()
 		RefreshSettings()
 		if RefreshMenu then RefreshMenu() end
 	end)
-	f.swCombat:SetPoint("TOPLEFT", 118, -148)
+	f.swCombat:SetPoint("TOPLEFT", 104, -136)
 
 	local fLbl = f:CreateFontString(nil, "OVERLAY")
-	fLbl:SetFont(FONT_PATH, 9.5, "")
-	fLbl:SetPoint("TOPLEFT", 184, -152)
-	fLbl:SetTextColor(0.80, 0.82, 0.88)
+	SetHUDFont(fLbl, 10)
+	fLbl:SetPoint("TOPLEFT", 174, -140)
+	fLbl:SetTextColor(0.70, 0.74, 0.82)
 	fLbl:SetText("Mouseover Fade")
 
-	f.swFade = MakeSwitchPill(f, 44, 20, function()
+	f.swFade = MakeSwitchPill(f, 44, 19, function()
 		local db = GetDB()
 		db.mouseoverFade = not db.mouseoverFade
 		UpdateVisibility()
 		RefreshSettings()
 		if RefreshMenu then RefreshMenu() end
 	end)
-	f.swFade:SetPoint("TOPLEFT", 296, -148)
+	f.swFade:SetPoint("TOPRIGHT", -12, -136)
 
 	-- SECTION 2: BUTTONS, ORDER & ICONS
-	MakeSectionTitle(f, -182, "BUTTONS, ORDER & ICONS  (Click icon to change)")
+	MakeSectionTitle(f, -166, "SLOTS  ·  CLICK ICON TO CHANGE")
 
 	f.slotRows = {}
 	for i = 1, #DOCK_TARGETS do
 		local row = CreateFrame("Frame", nil, f)
-		row:SetSize(328, 30)
-		row:SetPoint("TOPLEFT", 14, -204 - (i - 1) * 33)
-		SetBoxTbl(row, C_SURFACE, C_BORDER)
+		row:SetSize(324, 29)
+		row:SetPoint("TOPLEFT", 12, -184 - (i - 1) * 30)
+
+		local rBg = row:CreateTexture(nil, "BACKGROUND")
+		rBg:SetAllPoints(row)
+		rBg:SetTexture(WHITE_TEX)
+		rBg:SetVertexColor(1, 1, 1, (i % 2 == 0) and 0.024 or 0.008)
+
+		local rSep = row:CreateTexture(nil, "BORDER")
+		rSep:SetHeight(1)
+		rSep:SetPoint("BOTTOMLEFT", 0, 0)
+		rSep:SetPoint("BOTTOMRIGHT", 0, 0)
+		rSep:SetTexture(WHITE_TEX)
+		rSep:SetVertexColor(1, 1, 1, 0.04)
 
 		local idxFS = row:CreateFontString(nil, "OVERLAY")
-		idxFS:SetFont(FONT_PATH, 9.5, "")
-		idxFS:SetPoint("LEFT", 8, 0)
+		SetHUDFont(idxFS, 9.5)
+		idxFS:SetPoint("LEFT", 6, 0)
 		idxFS:SetWidth(14)
-		idxFS:SetTextColor(0.50, 0.54, 0.62)
+		idxFS:SetTextColor(0.44, 0.48, 0.56)
 		row.idxFS = idxFS
 
-		-- Clickable Icon Button (opens Icon Picker)
+		-- Borderless Clickable Icon Tile (opens Icon Picker)
 		local icBtn = CreateFrame("Button", nil, row)
 		icBtn:SetSize(22, 22)
-		icBtn:SetPoint("LEFT", 24, 0)
-		SetBoxTbl(icBtn, C_BG, C_BDR_HI)
+		icBtn:SetPoint("LEFT", 22, 0)
+		local icBg = icBtn:CreateTexture(nil, "BACKGROUND")
+		icBg:SetAllPoints(icBtn)
+		icBg:SetTexture(WHITE_TEX)
+		icBg:SetVertexColor(1, 1, 1, 0.06)
 		local icTex = icBtn:CreateTexture(nil, "ARTWORK")
 		icTex:SetPoint("TOPLEFT", 2, -2)
 		icTex:SetPoint("BOTTOMRIGHT", -2, 2)
@@ -957,23 +1057,21 @@ local function BuildSettingsFrame()
 		row.iconTex = icTex
 
 		local icWord = icBtn:CreateFontString(nil, "OVERLAY")
-		icWord:SetFont(FONT_PATH, 9.5, "")
+		SetHUDFont(icWord, 10)
 		icWord:SetPoint("CENTER", 0, 0)
-		icWord:SetShadowOffset(1, -1)
-		icWord:SetShadowColor(0, 0, 0, 0.85)
 		icWord:Hide()
 		row.wordFS = icWord
 
 		icBtn:SetScript("OnEnter", function(self)
 			local r, g, bC = GetClassRGB()
-			self:SetBackdropBorderColor(r, g, bC, 1)
+			icBg:SetVertexColor(r, g, bC, 0.55)
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-			GameTooltip:AddLine("Change Icon", 1, 1, 1)
-			GameTooltip:AddLine("Click to pick a preset or enter a SpellID / ItemID", 0.7, 0.72, 0.78)
+			GameTooltip:AddLine("Change Icon / Word", 1, 1, 1)
+			GameTooltip:AddLine("Pick a preset, SpellID, ItemID, or custom letters", 0.7, 0.72, 0.78)
 			GameTooltip:Show()
 		end)
-		icBtn:SetScript("OnLeave", function(self)
-			self:SetBackdropBorderColor(C_BDR_HI[1], C_BDR_HI[2], C_BDR_HI[3], 1)
+		icBtn:SetScript("OnLeave", function()
+			icBg:SetVertexColor(1, 1, 1, 0.06)
 			GameTooltip:Hide()
 		end)
 		icBtn:SetScript("OnClick", function(self)
@@ -983,28 +1081,28 @@ local function BuildSettingsFrame()
 		end)
 
 		local nameFS = row:CreateFontString(nil, "OVERLAY")
-		nameFS:SetFont(FONT_PATH, 10.5, "")
+		SetHUDFont(nameFS, 11)
 		nameFS:SetPoint("LEFT", icBtn, "RIGHT", 8, 0)
 		row.nameFS = nameFS
 
 		local statusFS = row:CreateFontString(nil, "OVERLAY")
-		statusFS:SetFont(FONT_PATH, 8.5, "")
+		SetHUDFont(statusFS, 9)
 		statusFS:SetPoint("LEFT", nameFS, "RIGHT", 6, 0)
 		row.statusFS = statusFS
 
 		-- Show / Hide Switch
-		local visSw = MakeSwitchPill(row, 40, 20, function()
+		local visSw = MakeSwitchPill(row, 42, 19, function()
 			if not row.addonId then return end
 			local db = GetDB()
 			db.hidden[row.addonId] = not db.hidden[row.addonId]
 			ND:Layout()
 			RefreshSettings()
 		end)
-		visSw:SetPoint("RIGHT", -61, 0)
+		visSw:SetPoint("RIGHT", -56, 0)
 		row.visSwitch = visSw
 
 		-- Move Up
-		local upBtn = MakeSmallBtn(row, 24, 20, "Up", function()
+		local upBtn = MakeSmallBtn(row, 23, 19, "Up", function()
 			local db = GetDB()
 			if i > 1 and db.order[i] and db.order[i - 1] then
 				db.order[i], db.order[i - 1] = db.order[i - 1], db.order[i]
@@ -1012,11 +1110,11 @@ local function BuildSettingsFrame()
 				RefreshSettings()
 			end
 		end)
-		upBtn:SetPoint("RIGHT", -33, 0)
+		upBtn:SetPoint("RIGHT", -29, 0)
 		row.upBtn = upBtn
 
 		-- Move Down
-		local dnBtn = MakeSmallBtn(row, 24, 20, "Dn", function()
+		local dnBtn = MakeSmallBtn(row, 23, 19, "Dn", function()
 			local db = GetDB()
 			if i < #db.order and db.order[i] and db.order[i + 1] then
 				db.order[i], db.order[i + 1] = db.order[i + 1], db.order[i]
@@ -1024,14 +1122,21 @@ local function BuildSettingsFrame()
 				RefreshSettings()
 			end
 		end)
-		dnBtn:SetPoint("RIGHT", -6, 0)
+		dnBtn:SetPoint("RIGHT", -3, 0)
 		row.downBtn = dnBtn
 
 		f.slotRows[i] = row
 	end
 
-	-- Footer Action Buttons
-	local rstLayout = MakeSmallBtn(f, 118, 22, "Reset Icons & Order", function()
+	-- Minimal Footer Strip
+	local fSep = f:CreateTexture(nil, "ARTWORK")
+	fSep:SetHeight(1)
+	fSep:SetPoint("BOTTOMLEFT", 0, 34)
+	fSep:SetPoint("BOTTOMRIGHT", 0, 34)
+	fSep:SetTexture(WHITE_TEX)
+	fSep:SetVertexColor(1, 1, 1, 0.06)
+
+	local rstLayout = MakeSmallBtn(f, 108, 20, "Reset All", function()
 		local db = GetDB()
 		db.order = nil
 		db.hidden = {}
@@ -1045,9 +1150,9 @@ local function BuildSettingsFrame()
 		ND:Layout()
 		RefreshSettings()
 	end)
-	rstLayout:SetPoint("BOTTOMLEFT", 14, 12)
+	rstLayout:SetPoint("BOTTOMLEFT", 12, 7)
 
-	local rstPos = MakeSmallBtn(f, 100, 22, "Reset Position", function()
+	local rstPos = MakeSmallBtn(f, 88, 20, "Reset Pos", function()
 		local db = GetDB()
 		db.pos = nil
 		db.collapsed = false
@@ -1059,10 +1164,10 @@ local function BuildSettingsFrame()
 	end)
 	rstPos:SetPoint("LEFT", rstLayout, "RIGHT", 6, 0)
 
-	local doneBtn = MakeSmallBtn(f, 96, 22, "Close", function()
+	local doneBtn = MakeSmallBtn(f, 68, 20, "Close", function()
 		f:Hide()
 	end)
-	doneBtn:SetPoint("BOTTOMRIGHT", -14, 12)
+	doneBtn:SetPoint("BOTTOMRIGHT", -12, 7)
 
 	f:Hide()
 	settingsFrame = f
@@ -1096,23 +1201,27 @@ end
 
 local function MakeMenuRow(parent, yOff, label, onClick)
 	local b = CreateFrame("Button", nil, parent)
-	b:SetSize(172, 22)
+	b:SetSize(166, 22)
 	b:SetPoint("TOPLEFT", 4, yOff)
-	SetBox(b, 0, 0, 0, 0, 0, 0, 0, 0)
+
+	local fill = b:CreateTexture(nil, "BACKGROUND")
+	fill:SetAllPoints(b)
+	fill:SetTexture(WHITE_TEX)
+	fill:SetVertexColor(1, 1, 1, 0)
 
 	local fs = b:CreateFontString(nil, "OVERLAY")
-	fs:SetFont(FONT_PATH, 10, "")
+	SetHUDFont(fs, 10.5)
 	fs:SetPoint("LEFT", 6, 0)
-	fs:SetTextColor(0.88, 0.90, 0.94)
+	fs:SetTextColor(0.86, 0.89, 0.94)
 	fs:SetText(label)
 
 	local val = b:CreateFontString(nil, "OVERLAY")
-	val:SetFont(FONT_PATH, 9.5, "")
+	SetHUDFont(val, 10)
 	val:SetPoint("RIGHT", -6, 0)
 	b.val = val
 
-	b:SetScript("OnEnter", function(self) self:SetBackdropColor(0.14, 0.15, 0.19, 1) end)
-	b:SetScript("OnLeave", function(self) self:SetBackdropColor(0, 0, 0, 0) end)
+	b:SetScript("OnEnter", function() fill:SetVertexColor(1, 1, 1, 0.09); fs:SetTextColor(1, 1, 1) end)
+	b:SetScript("OnLeave", function() fill:SetVertexColor(1, 1, 1, 0); fs:SetTextColor(0.86, 0.89, 0.94) end)
 	b:SetScript("OnClick", onClick)
 	return b
 end
@@ -1120,40 +1229,39 @@ end
 local function ToggleMenu()
 	if not menuFrame then
 		local m = CreateFrame("Frame", "NerdsDockMenu", UIParent)
-		m:SetSize(180, 128)
+		m:SetSize(174, 124)
 		m:SetFrameStrata("FULLSCREEN_DIALOG")
 		m:SetToplevel(true)
 		m:SetClampedToScreen(true)
 		m:EnableMouse(true)
-		SetBoxTbl(m, C_BG, C_BDR_HI)
-		AddTopStripe(m, 1)
+		ApplyHUDShell(m, 22)
 		tinsert(UISpecialFrames, "NerdsDockMenu")
 
-		m.btnSettings = MakeMenuRow(m, -5, "Settings (Rows & Icons)...", function()
+		m.btnSettings = MakeMenuRow(m, -4, "Settings (Rows & Icons)", function()
 			m:Hide()
 			ND:ToggleSettings()
 		end)
-		m.btnCombat = MakeMenuRow(m, -29, "Hide in Combat", function()
+		m.btnCombat = MakeMenuRow(m, -27, "Hide in Combat", function()
 			local db = GetDB()
 			db.hideInCombat = not db.hideInCombat
 			RefreshMenu()
 			RefreshSettings()
 			UpdateVisibility()
 		end)
-		m.btnFade = MakeMenuRow(m, -53, "Mouseover Fade", function()
+		m.btnFade = MakeMenuRow(m, -50, "Mouseover Fade", function()
 			local db = GetDB()
 			db.mouseoverFade = not db.mouseoverFade
 			RefreshMenu()
 			RefreshSettings()
 			UpdateVisibility()
 		end)
-		m.btnCol = MakeMenuRow(m, -77, "Collapse Bar", function()
+		m.btnCol = MakeMenuRow(m, -73, "Collapse Bar", function()
 			local db = GetDB()
 			db.collapsed = not db.collapsed
 			ND:Layout()
 			RefreshMenu()
 		end)
-		MakeMenuRow(m, -101, "Reset Top-Center", function()
+		MakeMenuRow(m, -96, "Reset Position", function()
 			local db = GetDB()
 			db.pos = nil
 			dockFrame:ClearAllPoints()
@@ -1203,8 +1311,7 @@ local function BuildDock()
 	f:SetClampedToScreen(true)
 	f:SetMovable(true)
 	f:EnableMouse(true)
-	SetBoxTbl(f, C_DOCK_BG, C_BORDER)
-	AddTopStripe(f, 1)
+	ApplyHUDShell(f, 0)
 
 	local db = GetDB()
 	if db.pos then
@@ -1213,19 +1320,44 @@ local function BuildDock()
 		f:SetPoint("TOP", UIParent, "TOP", 0, -4)
 	end
 
-	-- Drawer Handle (Left-Click: Collapse/Expand, Right-Click: Menu, Shift+Click: Settings, Drag: Move)
+	-- Drawer Handle (Sleek 3-dot grip — Left: Collapse, Right: Menu, Shift+Click: Settings, Drag: Move)
 	local h = CreateFrame("Button", nil, f)
 	h:SetSize(HANDLE_W, 20)
 	h:SetPoint("TOPLEFT", 1, -1)
 	h:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	h:RegisterForDrag("LeftButton")
-	SetBox(h, 0.08, 0.09, 0.12, 1, 0, 0, 0, 0)
+	local hFill = h:CreateTexture(nil, "BACKGROUND")
+	hFill:SetAllPoints(h)
+	hFill:SetTexture(WHITE_TEX)
+	hFill:SetVertexColor(1, 1, 1, 0.025)
 
-	local hFS = h:CreateFontString(nil, "OVERLAY")
-	hFS:SetFont(FONT_PATH, 10, "")
-	hFS:SetPoint("CENTER", 0, 0)
-	hFS:SetText("|cff38bdf8«|r")
-	h.fs = hFS
+	h.dots = {}
+	for i = 1, 3 do
+		local dot = h:CreateTexture(nil, "OVERLAY")
+		dot:SetSize(2, 2)
+		dot:SetTexture(WHITE_TEX)
+		dot:SetVertexColor(0.55, 0.59, 0.68, 0.85)
+		h.dots[i] = dot
+	end
+
+	h.StyleDots = function(self, isVertical, isCollapsed, isHover)
+		local r, g, b = GetClassRGB()
+		for i = 1, 3 do
+			local d = self.dots[i]
+			d:ClearAllPoints()
+			local off = (i - 2) * 5
+			if isVertical then
+				d:SetPoint("CENTER", self, "CENTER", off, 0)
+			else
+				d:SetPoint("CENTER", self, "CENTER", 0, off)
+			end
+			if isHover or isCollapsed then
+				d:SetVertexColor(r, g, b, 1.0)
+			else
+				d:SetVertexColor(0.54, 0.58, 0.66, 0.80)
+			end
+		end
+	end
 
 	h:SetScript("OnDragStart", function(self)
 		self._drag = true
@@ -1251,11 +1383,13 @@ local function BuildDock()
 		end
 	end)
 	h:SetScript("OnEnter", function(self)
-		self:SetBackdropColor(0.14, 0.16, 0.21, 1)
 		local cur = GetDB()
+		local r, g, b = GetClassRGB()
+		hFill:SetVertexColor(r, g, b, 0.14)
+		self:StyleDots(cur.rows == "VERTICAL", cur.collapsed, true)
 		local rTxt = (cur.rows == "VERTICAL") and "Vertical" or (tostring(cur.rows) .. " Row(s)")
 		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-		GameTooltip:AddLine("|cff38bdf8NerdsDock|r", 1, 1, 1)
+		GameTooltip:AddLine(GetClassHex() .. "NerdsDock|r", 1, 1, 1)
 		GameTooltip:AddDoubleLine("Layout:", "|cffffffff" .. rTxt .. "|r", 0.68, 0.7, 0.75, 1, 1, 1)
 		GameTooltip:AddDoubleLine("Hide in Combat:", cur.hideInCombat and "|cff4ade80ON|r" or "|cff9ca3afOFF|r", 0.68, 0.7, 0.75, 1, 1, 1)
 		GameTooltip:AddDoubleLine("Mouseover Fade:", cur.mouseoverFade and "|cff4ade80ON|r" or "|cff9ca3afOFF|r", 0.68, 0.7, 0.75, 1, 1, 1)
@@ -1267,7 +1401,9 @@ local function BuildDock()
 		GameTooltip:Show()
 	end)
 	h:SetScript("OnLeave", function(self)
-		self:SetBackdropColor(0.08, 0.09, 0.12, 1)
+		local cur = GetDB()
+		hFill:SetVertexColor(1, 1, 1, 0.025)
+		self:StyleDots(cur.rows == "VERTICAL", cur.collapsed, false)
 		GameTooltip:Hide()
 	end)
 
@@ -1287,31 +1423,34 @@ function ND:ScanAndDock()
 				local slot = CreateFrame("Frame", nil, f)
 				slot:SetSize(target.width, 20)
 
-				-- Subtle hover highlight texture (underneath icon & pill)
+				-- Subtle accent hover wash + crisp 2px edge stripe
 				local hoverBg = slot:CreateTexture(nil, "BACKGROUND")
 				hoverBg:SetAllPoints(slot)
 				hoverBg:SetTexture(WHITE_TEX)
-				hoverBg:SetVertexColor(0.14, 0.15, 0.20, 0.80)
+				hoverBg:SetVertexColor(1, 1, 1, 0.12)
 				hoverBg:Hide()
 				slot.hoverBg = hoverBg
 
-				-- Custom / Mode Icon overlay
+				local hoverBar = slot:CreateTexture(nil, "OVERLAY")
+				hoverBar:SetTexture(WHITE_TEX)
+				hoverBar:Hide()
+				slot.hoverBar = hoverBar
+
+				-- Custom / Minimalist Vector Glyph Icon overlay
 				local ic = slot:CreateTexture(nil, "ARTWORK")
-				ic:SetSize(14, 14)
-				ic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+				ic:SetSize(16, 16)
 				ic:Hide()
 				slot.customIcon = ic
 
-				-- Word Icon overlay (2-letter monogram: 1st blue, 2nd white)
+				-- Word Icon overlay (crisp integer 11px monogram in class accent + bright white)
 				local wFS = slot:CreateFontString(nil, "OVERLAY")
-				wFS:SetFont(FONT_PATH, 11.5, "")
+				SetHUDFont(wFS, 11)
 				wFS:SetPoint("CENTER", slot, "CENTER", 0, 0)
-				wFS:SetShadowOffset(1, -1)
-				wFS:SetShadowColor(0, 0, 0, 0.90)
 				wFS:Hide()
 				slot.wordFS = wFS
 
 				NeutralizePillLook(pill, target, slot)
+				pill._ndDocked = true
 				pill:SetParent(slot)
 				pill:ClearAllPoints()
 				pill:SetAllPoints(slot)
@@ -1323,20 +1462,75 @@ function ND:ScanAndDock()
 		end
 	end
 
+	-- Trigger docked addons to refresh their pills into clean pure-info mode immediately
+	if _G.RaidRadar and _G.RaidRadar.UpdateGrid then _G.RaidRadar:UpdateGrid(true) end
+	if _G.RaidLockout and _G.RaidLockout.RefreshUI then _G.RaidLockout:RefreshUI() end
+	if _G.RaidReplay and _G.RaidReplay.RefreshUI then _G.RaidReplay:RefreshUI() end
+	if _G.ItemSense and _G.ItemSense.RefreshUI then _G.ItemSense:RefreshUI() end
+	if _G.LivePing and _G.LivePing.RefreshUI then _G.LivePing:RefreshUI() end
+	if _G.ElvUI and _G.ElvUI[1] and _G.ElvUI[1].WGAlarm and _G.ElvUI[1].WGAlarm.UpdateTimerDisplay then
+		_G.ElvUI[1].WGAlarm:UpdateTimerDisplay()
+	end
+
 	self:Layout()
 	if RefreshSettings then RefreshSettings() end
 end
 
 -- Apply Icon & Pill Visuals Inside One Slot -------------------------
 
+local function ApplyIconVisual(texObj, texPath, isGlyph, size)
+	texObj:SetSize(size, size)
+	texObj:SetTexture(texPath)
+	if isGlyph then
+		texObj:SetTexCoord(0, 1, 0, 1)
+		texObj:SetVertexColor(0.84, 0.87, 0.93, 0.95)
+	else
+		texObj:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		texObj:SetVertexColor(1, 1, 1, 1)
+	end
+end
+
+local function PositionHoverBar(slot, isVertical)
+	if not slot.hoverBar then return end
+	slot.hoverBar:ClearAllPoints()
+	if isVertical then
+		slot.hoverBar:SetWidth(2)
+		slot.hoverBar:SetPoint("TOPLEFT", slot, "TOPLEFT", 0, 0)
+		slot.hoverBar:SetPoint("BOTTOMLEFT", slot, "BOTTOMLEFT", 0, 0)
+	else
+		slot.hoverBar:SetHeight(2)
+		slot.hoverBar:SetPoint("BOTTOMLEFT", slot, "BOTTOMLEFT", 0, 0)
+		slot.hoverBar:SetPoint("BOTTOMRIGHT", slot, "BOTTOMRIGHT", 0, 0)
+	end
+end
+
+local function CenterPillLabel(pill)
+	if pill.dot then pill.dot:Hide() end
+	if pill.icon then pill.icon:SetAlpha(0) end
+	if pill.fs then
+		pill.fs:ClearAllPoints()
+		pill.fs:SetPoint("CENTER", pill, "CENTER", 0, 0)
+		pill.fs:SetJustifyH("CENTER")
+	elseif pill.label then
+		pill.label:ClearAllPoints()
+		pill.label:SetPoint("CENTER", pill, "CENTER", 0, 0)
+		pill.label:SetJustifyH("CENTER")
+	elseif pill.text then
+		pill.text:ClearAllPoints()
+		pill.text:SetPoint("CENTER", pill, "CENTER", 0, 0)
+		pill.text:SetJustifyH("CENTER")
+	end
+end
+
 local function StyleSlotContents(entry, displayMode)
 	local slot   = entry.slot
 	local pill   = entry.pill
 	local target = entry.target
-	local tex, isCustom = ResolveIconTexture(target.id)
+	local tex, isCustom, isGlyph = ResolveIconTexture(target.id)
+	slot._isGlyph = false
 
 	if displayMode == "WORDS" then
-		-- Sleek 2-letter word icon tile (1st letter blue, 2nd white), keeping pill click & tooltip live!
+		-- Crisp 2-letter monogram (1st letter class accent, 2nd bright white), keeping pill click & tooltip live!
 		pill:SetAlpha(0)
 		pill:ClearAllPoints()
 		pill:SetAllPoints(slot)
@@ -1354,47 +1548,30 @@ local function StyleSlotContents(entry, displayMode)
 		pill:SetAlpha(0)
 		pill:ClearAllPoints()
 		pill:SetAllPoints(slot)
-		slot.customIcon:SetSize(16, 16)
+		slot._isGlyph = isGlyph
 		slot.customIcon:ClearAllPoints()
 		slot.customIcon:SetPoint("CENTER", slot, "CENTER", 0, 0)
-		slot.customIcon:SetTexture(tex)
+		ApplyIconVisual(slot.customIcon, tex, isGlyph, isGlyph and 17 or 16)
 		slot.customIcon:Show()
 		return 28
 	end
 
-	-- Visible text modes (DEFAULT or ICON_TEXT)
+	-- Visible text modes (DEFAULT or ICON_TEXT): pure centered info, zero redundant dots/old spell boxes
 	pill:SetAlpha(1)
+	CenterPillLabel(pill)
 
 	local showCustomIcon = (displayMode == "ICON_TEXT") or isCustom
-	if target.hasNativeIcon then
-		-- ItemSense already has pill.icon at LEFT (5,0) with text anchored to it!
-		if isCustom then
-			if pill.icon then pill.icon:SetAlpha(0) end
-			slot.customIcon:SetSize(14, 14)
-			slot.customIcon:ClearAllPoints()
-			slot.customIcon:SetPoint("LEFT", slot, "LEFT", 5, 0)
-			slot.customIcon:SetTexture(tex)
-			slot.customIcon:Show()
-		else
-			if pill.icon then pill.icon:SetAlpha(1) end
-			slot.customIcon:Hide()
-		end
-		pill:ClearAllPoints()
-		pill:SetAllPoints(slot)
-		return target.width
-	end
-
 	if showCustomIcon then
-		slot.customIcon:SetSize(14, 14)
+		slot._isGlyph = isGlyph
 		slot.customIcon:ClearAllPoints()
-		slot.customIcon:SetPoint("LEFT", slot, "LEFT", 5, 0)
-		slot.customIcon:SetTexture(tex)
+		slot.customIcon:SetPoint("LEFT", slot, "LEFT", 8, 0)
+		ApplyIconVisual(slot.customIcon, tex, isGlyph, 15)
 		slot.customIcon:Show()
 
 		pill:ClearAllPoints()
-		pill:SetPoint("TOPLEFT", slot, "TOPLEFT", 18, 0)
-		pill:SetPoint("BOTTOMRIGHT", slot, "BOTTOMRIGHT", 0, 0)
-		return target.width + 18
+		pill:SetPoint("TOPLEFT", slot, "TOPLEFT", 26, 0)
+		pill:SetPoint("BOTTOMRIGHT", slot, "BOTTOMRIGHT", -4, 0)
+		return target.width + 28
 	else
 		slot.customIcon:Hide()
 		pill:ClearAllPoints()
@@ -1409,20 +1586,19 @@ function ND:Layout()
 	if not dockFrame then return end
 	local db = GetDB()
 	local mode = db.displayMode or "DEFAULT"
-	local cellH = (mode == "ICON_ONLY" or mode == "WORDS") and 24 or 20
+	local cellH = (mode == "ICON_ONLY" or mode == "WORDS") and 28 or (mode == "ICON_TEXT" and 26 or 22)
+	local isVert = (db.rows == "VERTICAL")
 
 	dockFrame:SetScale(db.scale or 1.0)
 
 	-- Build ordered visible list & hide excluded entries
 	local visible = {}
-	local visSet  = {}
 	for i = 1, #db.order do
 		local id = db.order[i]
 		local entry = dockedById[id]
 		if entry then
 			if not db.hidden[id] then
 				tinsert(visible, entry)
-				visSet[id] = true
 			else
 				entry.slot:Hide()
 			end
@@ -1437,13 +1613,13 @@ function ND:Layout()
 		HideUnusedDividers(1)
 		handleBtn:ClearAllPoints()
 		handleBtn:SetPoint("TOPLEFT", dockFrame, "TOPLEFT", 1, -1)
-		if db.rows == "VERTICAL" then
-			handleBtn:SetSize(HANDLE_W, VHANDLE_H)
-			handleBtn.fs:SetText("|cff38bdf8+|r")
-			dockFrame:SetSize(HANDLE_W + 2, VHANDLE_H + 2)
+		if isVert then
+			handleBtn:SetSize(28, VHANDLE_H)
+			handleBtn:StyleDots(true, true, false)
+			dockFrame:SetSize(30, VHANDLE_H + 2)
 		else
 			handleBtn:SetSize(HANDLE_W, cellH)
-			handleBtn.fs:SetText("|cff38bdf8»|r")
+			handleBtn:StyleDots(false, true, false)
 			dockFrame:SetSize(HANDLE_W + 2, cellH + 2)
 		end
 		UpdateVisibility()
@@ -1455,25 +1631,26 @@ function ND:Layout()
 	local maxW = 0
 	for i = 1, #visible do
 		local w = StyleSlotContents(visible[i], mode)
+		PositionHoverBar(visible[i].slot, isVert)
 		widths[i] = w
 		if w > maxW then maxW = w end
 	end
 
 	local divIdx = 1
 
-	-- LAYOUT A: VERTICAL STACK (1 Column, Handle on Top)
-	if db.rows == "VERTICAL" then
-		local colW = max(HANDLE_W, maxW)
+	-- LAYOUT A: VERTICAL STACK (1 Column, Sleek 3-Dot Handle on Top)
+	if isVert then
+		local colW = max(28, maxW)
 		handleBtn:ClearAllPoints()
 		handleBtn:SetPoint("TOPLEFT", dockFrame, "TOPLEFT", 1, -1)
 		handleBtn:SetSize(colW, VHANDLE_H)
-		handleBtn.fs:SetText("|cff38bdf8-|r")
+		handleBtn:StyleDots(true, false, false)
 
 		local yCursor = 1 + VHANDLE_H
 		for i = 1, #visible do
 			local d = AcquireDivider(divIdx); divIdx = divIdx + 1
-			d:SetSize(colW - 4, 1)
-			d:SetPoint("TOPLEFT", dockFrame, "TOPLEFT", 3, -yCursor)
+			d:SetSize(max(6, colW - 10), 1)
+			d:SetPoint("TOPLEFT", dockFrame, "TOPLEFT", 6, -yCursor)
 			yCursor = yCursor + 1
 
 			local entry = visible[i]
@@ -1498,12 +1675,12 @@ function ND:Layout()
 		handleBtn:ClearAllPoints()
 		handleBtn:SetPoint("TOPLEFT", dockFrame, "TOPLEFT", 1, -1)
 		handleBtn:SetSize(HANDLE_W, cellH)
-		handleBtn.fs:SetText("|cff38bdf8«|r")
+		handleBtn:StyleDots(false, false, false)
 
 		local xCursor = 1 + HANDLE_W
 		for i = 1, #visible do
 			local d = AcquireDivider(divIdx); divIdx = divIdx + 1
-			d:SetSize(1, cellH - 4)
+			d:SetSize(1, max(6, cellH - 10))
 			d:SetPoint("LEFT", dockFrame, "LEFT", xCursor, 0)
 			xCursor = xCursor + 1
 
@@ -1533,7 +1710,7 @@ function ND:Layout()
 	handleBtn:ClearAllPoints()
 	handleBtn:SetPoint("TOPLEFT", dockFrame, "TOPLEFT", 1, -1)
 	handleBtn:SetSize(HANDLE_W, totalH - 2)
-	handleBtn.fs:SetText("|cff38bdf8«|r")
+	handleBtn:StyleDots(false, false, false)
 
 	-- Vertical divider after handle
 	local hd = AcquireDivider(divIdx); divIdx = divIdx + 1
