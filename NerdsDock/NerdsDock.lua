@@ -47,6 +47,9 @@ local C_OFF_BDR  = { 0.180, 0.188, 0.230, 1.00 }
 
 local function GetClassRGB()
 	local _, cf = UnitClass("player")
+	if cf == "PRIEST" then
+		return 0.48, 0.76, 0.98
+	end
 	local cc = cf and RAID_CLASS_COLORS and RAID_CLASS_COLORS[cf]
 	if cc then return cc.r, cc.g, cc.b end
 	return 0.22, 0.74, 0.97
