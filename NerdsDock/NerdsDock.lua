@@ -81,6 +81,7 @@ local DOCK_TARGETS = {
 	{ id = "ItemSense",   frameName = "ItemSenseMiniPill",    width = 72, label = "ItemSense",   defaultWord = "IS", defaultIcon = MEDIA_DIR .. "is.tga", isGlyph = true, hasNativeIcon = true },
 	{ id = "LivePing",    frameName = "LivePingPill",         width = 58, label = "LivePing",    defaultWord = "LP", defaultIcon = MEDIA_DIR .. "lp.tga", isGlyph = true },
 	{ id = "Pathfinder",  frameName = "PathfinderPill",       width = 56, label = "Pathfinder",  defaultWord = "PF", defaultIcon = MEDIA_DIR .. "pf.tga", isGlyph = true },
+	{ id = "NerdsPanel",  frameName = "NerdsPanelPill",       width = 58, label = "NerdsPanel",  defaultWord = "CP", defaultIcon = MEDIA_DIR .. "cp.tga", isGlyph = true },
 }
 
 local TARGET_BY_ID = {}
@@ -165,6 +166,19 @@ local function GetDB()
 	if NerdsDockDB.mouseoverFade == nil then NerdsDockDB.mouseoverFade = false end
 	if NerdsDockDB.collapsed == nil then NerdsDockDB.collapsed = false end
 	if NerdsDockDB.rows == nil then NerdsDockDB.rows = 1 end
+	if NerdsDockDB.layoutMode == nil then
+		if NerdsDockDB.rows == "VERTICAL" then
+			NerdsDockDB.layoutMode = "VERTICAL"
+		elseif tonumber(NerdsDockDB.rows) and tonumber(NerdsDockDB.rows) >= 2 then
+			NerdsDockDB.layoutMode = "GRID"
+		else
+			NerdsDockDB.layoutMode = "ROW"
+		end
+	end
+	if NerdsDockDB.gridCols == nil then NerdsDockDB.gridCols = 3 end
+	if NerdsDockDB.gridGap == nil then NerdsDockDB.gridGap = 2 end
+	if NerdsDockDB.gridPad == nil then NerdsDockDB.gridPad = 2 end
+	if NerdsDockDB.handlePos == nil then NerdsDockDB.handlePos = "TOP" end
 	if NerdsDockDB.displayMode == nil then NerdsDockDB.displayMode = "DEFAULT" end
 	if NerdsDockDB.scale == nil then NerdsDockDB.scale = 1.0 end
 	if type(NerdsDockDB.hidden) ~= "table" then NerdsDockDB.hidden = {} end
@@ -848,11 +862,19 @@ RefreshSettings = function()
 	if not settingsFrame or not settingsFrame:IsShown() then return end
 	local db = GetDB()
 
-	-- Row layout buttons
-	settingsFrame.rowBtns[1]:SetActive(db.rows == 1)
-	settingsFrame.rowBtns[2]:SetActive(db.rows == 2)
-	settingsFrame.rowBtns[3]:SetActive(db.rows == 3)
-	settingsFrame.rowBtns[4]:SetActive(db.rows == "VERTICAL")
+	-- Layout mode buttons (1 Row | Vertical | Grid)
+	local lm = db.layoutMode or "ROW"
+	settingsFrame.layoutBtns[1]:SetActive(lm == "ROW")
+	settingsFrame.layoutBtns[2]:SetActive(lm == "VERTICAL")
+	settingsFrame.layoutBtns[3]:SetActive(lm == "GRID")
+
+	-- Grid controls
+	settingsFrame.gridColsVal:SetText(tostring(db.gridCols or 3))
+	settingsFrame.gridGapVal:SetText(tostring(db.gridGap or 0) .. "px")
+	settingsFrame.gridPadVal:SetText(tostring(db.gridPad or 0) .. "px")
+	settingsFrame.gridGripBtn:SetTag((db.handlePos == "LEFT") and "Left" or "Top", lm == "GRID")
+	local gridAlpha = (lm == "GRID") and 1.0 or 0.45
+	settingsFrame.gridRowFrame:SetAlpha(gridAlpha)
 
 	-- Display style buttons
 	settingsFrame.modeBtns[1]:SetActive(db.displayMode == "DEFAULT")
@@ -937,7 +959,7 @@ RefreshSettings = function()
 		end
 	end
 
-	settingsFrame:SetHeight(184 + max(1, count) * 30 + 44)
+	settingsFrame:SetHeight(212 + max(1, count) * 30 + 44)
 end
 
 local function MakeTagBtn(parent, w, h, onClick)
@@ -1034,7 +1056,7 @@ local function BuildSettingsFrame()
 	SetHUDFont(sub, 10)
 	sub:SetPoint("LEFT", title, "RIGHT", 6, -1)
 	sub:SetTextColor(0.48, 0.52, 0.60)
-	sub:SetText("Layout, Float & Icons")
+	sub:SetText("Grid, Float & Icons")
 
 	local closeBtn = MakeGhostClose(f, function() f:Hide() end)
 	closeBtn:SetPoint("TOPRIGHT", -6, -5)
@@ -1046,37 +1068,151 @@ local function BuildSettingsFrame()
 	hLine:SetTexture(WHITE_TEX)
 	hLine:SetVertexColor(1, 1, 1, 0.06)
 
-	-- SECTION 1: LAYOUT
-	MakeSectionTitle(f, -37, "GLOBAL LAYOUT")
+	-- SECTION 1: LAYOUT & GRID SYSTEM
+	MakeSectionTitle(f, -37, "GLOBAL LAYOUT & GRID")
 
 	local rowLbl = f:CreateFontString(nil, "OVERLAY")
 	SetHUDFont(rowLbl, 10.5)
 	rowLbl:SetPoint("TOPLEFT", 12, -59)
 	rowLbl:SetTextColor(0.74, 0.78, 0.85)
-	rowLbl:SetText("Rows")
+	rowLbl:SetText("Layout")
 
-	local rowOpts = {
-		{ val = 1,          lbl = "1 Row" },
-		{ val = 2,          lbl = "2 Rows" },
-		{ val = 3,          lbl = "3 Rows" },
+	local layoutOpts = {
+		{ val = "ROW",      lbl = "1 Row" },
 		{ val = "VERTICAL", lbl = "Vertical" },
+		{ val = "GRID",     lbl = "Grid" },
 	}
-	f.rowBtns = {}
-	for i = 1, #rowOpts do
-		local opt = rowOpts[i]
-		local b = MakeSegButton(f, 74, 21, opt.lbl, function()
+	f.layoutBtns = {}
+	for i = 1, #layoutOpts do
+		local opt = layoutOpts[i]
+		local b = MakeSegButton(f, 100, 21, opt.lbl, function()
 			local db = GetDB()
-			db.rows = opt.val
+			db.layoutMode = opt.val
+			db.rows = (opt.val == "VERTICAL") and "VERTICAL" or ((opt.val == "ROW") and 1 or 2)
 			ND:Layout()
 			RefreshSettings()
 		end)
-		b:SetPoint("TOPLEFT", 90 + (i - 1) * 78, -54)
-		f.rowBtns[i] = b
+		b:SetPoint("TOPLEFT", 90 + (i - 1) * 105, -54)
+		f.layoutBtns[i] = b
 	end
+
+	-- Grid Fine-Tuning Strip: Cols, Gap, Pad, Handle Position
+	local gr = CreateFrame("Frame", nil, f)
+	gr:SetSize(388, 22)
+	gr:SetPoint("TOPLEFT", 12, -80)
+	f.gridRowFrame = gr
+
+	local gcLbl = gr:CreateFontString(nil, "OVERLAY")
+	SetHUDFont(gcLbl, 9.5)
+	gcLbl:SetPoint("LEFT", 0, 0)
+	gcLbl:SetTextColor(0.66, 0.70, 0.78)
+	gcLbl:SetText("Cols")
+
+	local gcM = MakeSmallBtn(gr, 18, 19, "-", function()
+		local db = GetDB()
+		db.layoutMode = "GRID"
+		db.gridCols = max(1, (db.gridCols or 3) - 1)
+		ND:Layout()
+		RefreshSettings()
+	end)
+	gcM:SetPoint("LEFT", gcLbl, "RIGHT", 4, 0)
+
+	local gcV = gr:CreateFontString(nil, "OVERLAY")
+	SetHUDFont(gcV, 10)
+	gcV:SetWidth(18)
+	gcV:SetJustifyH("CENTER")
+	gcV:SetPoint("LEFT", gcM, "RIGHT", 2, 0)
+	gcV:SetTextColor(0.95, 0.97, 1)
+	f.gridColsVal = gcV
+
+	local gcP = MakeSmallBtn(gr, 18, 19, "+", function()
+		local db = GetDB()
+		db.layoutMode = "GRID"
+		db.gridCols = min(8, (db.gridCols or 3) + 1)
+		ND:Layout()
+		RefreshSettings()
+	end)
+	gcP:SetPoint("LEFT", gcV, "RIGHT", 2, 0)
+
+	local ggLbl = gr:CreateFontString(nil, "OVERLAY")
+	SetHUDFont(ggLbl, 9.5)
+	ggLbl:SetPoint("LEFT", gcP, "RIGHT", 10, 0)
+	ggLbl:SetTextColor(0.66, 0.70, 0.78)
+	ggLbl:SetText("Gap")
+
+	local ggM = MakeSmallBtn(gr, 18, 19, "-", function()
+		local db = GetDB()
+		db.layoutMode = "GRID"
+		db.gridGap = max(0, (db.gridGap or 2) - 1)
+		ND:Layout()
+		RefreshSettings()
+	end)
+	ggM:SetPoint("LEFT", ggLbl, "RIGHT", 4, 0)
+
+	local ggV = gr:CreateFontString(nil, "OVERLAY")
+	SetHUDFont(ggV, 9.5)
+	ggV:SetWidth(24)
+	ggV:SetJustifyH("CENTER")
+	ggV:SetPoint("LEFT", ggM, "RIGHT", 2, 0)
+	ggV:SetTextColor(0.95, 0.97, 1)
+	f.gridGapVal = ggV
+
+	local ggP = MakeSmallBtn(gr, 18, 19, "+", function()
+		local db = GetDB()
+		db.layoutMode = "GRID"
+		db.gridGap = min(8, (db.gridGap or 2) + 1)
+		ND:Layout()
+		RefreshSettings()
+	end)
+	ggP:SetPoint("LEFT", ggV, "RIGHT", 2, 0)
+
+	local gpLbl = gr:CreateFontString(nil, "OVERLAY")
+	SetHUDFont(gpLbl, 9.5)
+	gpLbl:SetPoint("LEFT", ggP, "RIGHT", 10, 0)
+	gpLbl:SetTextColor(0.66, 0.70, 0.78)
+	gpLbl:SetText("Pad")
+
+	local gpM = MakeSmallBtn(gr, 18, 19, "-", function()
+		local db = GetDB()
+		db.layoutMode = "GRID"
+		db.gridPad = max(0, (db.gridPad or 2) - 1)
+		ND:Layout()
+		RefreshSettings()
+	end)
+	gpM:SetPoint("LEFT", gpLbl, "RIGHT", 4, 0)
+
+	local gpV = gr:CreateFontString(nil, "OVERLAY")
+	SetHUDFont(gpV, 9.5)
+	gpV:SetWidth(24)
+	gpV:SetJustifyH("CENTER")
+	gpV:SetPoint("LEFT", gpM, "RIGHT", 2, 0)
+	gpV:SetTextColor(0.95, 0.97, 1)
+	f.gridPadVal = gpV
+
+	local gpP = MakeSmallBtn(gr, 18, 19, "+", function()
+		local db = GetDB()
+		db.layoutMode = "GRID"
+		db.gridPad = min(10, (db.gridPad or 2) + 1)
+		ND:Layout()
+		RefreshSettings()
+	end)
+	gpP:SetPoint("LEFT", gpV, "RIGHT", 2, 0)
+
+	local gripBtn = MakeTagBtn(gr, 44, 19, function()
+		local db = GetDB()
+		db.layoutMode = "GRID"
+		db.handlePos = (db.handlePos == "LEFT") and "TOP" or "LEFT"
+		ND:Layout()
+		RefreshSettings()
+	end)
+	gripBtn._ttTitle = "Grid Handle Position"
+	gripBtn._ttDesc = "Toggle the 3-dot drag handle between Top bar or Left bar in Grid mode."
+	gripBtn:SetPoint("RIGHT", gr, "RIGHT", 0, 0)
+	f.gridGripBtn = gripBtn
 
 	local modeLbl = f:CreateFontString(nil, "OVERLAY")
 	SetHUDFont(modeLbl, 10.5)
-	modeLbl:SetPoint("TOPLEFT", 12, -85)
+	modeLbl:SetPoint("TOPLEFT", 12, -112)
 	modeLbl:SetTextColor(0.74, 0.78, 0.85)
 	modeLbl:SetText("Style")
 
@@ -1095,14 +1231,14 @@ local function BuildSettingsFrame()
 			ND:Layout()
 			RefreshSettings()
 		end)
-		b:SetPoint("TOPLEFT", 90 + (i - 1) * 78, -80)
+		b:SetPoint("TOPLEFT", 90 + (i - 1) * 78, -108)
 		f.modeBtns[i] = b
 	end
 
 	-- Scale + Combat + Fade compact strip
 	local scLbl = f:CreateFontString(nil, "OVERLAY")
 	SetHUDFont(scLbl, 10.5)
-	scLbl:SetPoint("TOPLEFT", 12, -112)
+	scLbl:SetPoint("TOPLEFT", 12, -140)
 	scLbl:SetTextColor(0.74, 0.78, 0.85)
 	scLbl:SetText("Scale")
 
@@ -1112,7 +1248,7 @@ local function BuildSettingsFrame()
 		ND:Layout()
 		RefreshSettings()
 	end)
-	scMinus:SetPoint("TOPLEFT", 90, -108)
+	scMinus:SetPoint("TOPLEFT", 90, -136)
 
 	local scVal = f:CreateFontString(nil, "OVERLAY")
 	SetHUDFont(scVal, 10.5)
@@ -1132,7 +1268,7 @@ local function BuildSettingsFrame()
 
 	local cLbl = f:CreateFontString(nil, "OVERLAY")
 	SetHUDFont(cLbl, 10)
-	cLbl:SetPoint("TOPLEFT", 12, -140)
+	cLbl:SetPoint("TOPLEFT", 12, -168)
 	cLbl:SetTextColor(0.70, 0.74, 0.82)
 	cLbl:SetText("Hide Combat")
 
@@ -1143,11 +1279,11 @@ local function BuildSettingsFrame()
 		RefreshSettings()
 		if RefreshMenu then RefreshMenu() end
 	end)
-	f.swCombat:SetPoint("TOPLEFT", 104, -136)
+	f.swCombat:SetPoint("TOPLEFT", 104, -164)
 
 	local fLbl = f:CreateFontString(nil, "OVERLAY")
 	SetHUDFont(fLbl, 10)
-	fLbl:SetPoint("TOPLEFT", 214, -140)
+	fLbl:SetPoint("TOPLEFT", 214, -168)
 	fLbl:SetTextColor(0.70, 0.74, 0.82)
 	fLbl:SetText("Mouseover Fade")
 
@@ -1158,14 +1294,14 @@ local function BuildSettingsFrame()
 		RefreshSettings()
 		if RefreshMenu then RefreshMenu() end
 	end)
-	f.swFade:SetPoint("TOPRIGHT", -12, -136)
+	f.swFade:SetPoint("TOPRIGHT", -12, -164)
 
 	-- SECTION 2: BUTTONS, PER-ADDON STYLE, FLOAT & ORDER
-	MakeSectionTitle(f, -166, "SLOTS  ·  PER-ADDON STYLE & FLOAT (DRAG ANYWHERE)")
+	MakeSectionTitle(f, -194, "SLOTS  ·  PER-ADDON STYLE & FLOAT (DRAG ANYWHERE)")
 
 	local emptyFS = f:CreateFontString(nil, "OVERLAY")
 	SetHUDFont(emptyFS, 10)
-	emptyFS:SetPoint("TOP", f, "TOP", 0, -193)
+	emptyFS:SetPoint("TOP", f, "TOP", 0, -221)
 	emptyFS:SetTextColor(0.55, 0.58, 0.66)
 	emptyFS:SetText("No Council of Nerds addons currently loaded.")
 	emptyFS:Hide()
@@ -1175,7 +1311,7 @@ local function BuildSettingsFrame()
 	for i = 1, #DOCK_TARGETS do
 		local row = CreateFrame("Frame", nil, f)
 		row:SetSize(388, 29)
-		row:SetPoint("TOPLEFT", 12, -184 - (i - 1) * 30)
+		row:SetPoint("TOPLEFT", 12, -212 - (i - 1) * 30)
 
 		local rBg = row:CreateTexture(nil, "BACKGROUND")
 		rBg:SetAllPoints(row)
@@ -1333,6 +1469,11 @@ local function BuildSettingsFrame()
 		db.floatPos = {}
 		db.slotStyles = {}
 		db.rows = 1
+		db.layoutMode = "ROW"
+		db.gridCols = 3
+		db.gridGap = 2
+		db.gridPad = 2
+		db.handlePos = "TOP"
 		db.displayMode = "DEFAULT"
 		db.scale = 1.0
 		EnsureOrderTable(db)
@@ -1387,7 +1528,14 @@ end
 RefreshMenu = function()
 	if not menuFrame or not menuFrame:IsShown() then return end
 	local db = GetDB()
-	local rLbl = (db.rows == "VERTICAL") and "Vert" or (tostring(db.rows) .. "R")
+	local rLbl
+	if db.layoutMode == "GRID" then
+		rLbl = tostring(db.gridCols or 3) .. "xGrid"
+	elseif db.layoutMode == "VERTICAL" or db.rows == "VERTICAL" then
+		rLbl = "Vert"
+	else
+		rLbl = "1Row"
+	end
 	menuFrame.btnSettings.val:SetText("|cff38bdf8" .. rLbl .. "|r")
 	menuFrame.btnCombat.val:SetText(db.hideInCombat and "|cff4ade80ON|r" or "|cff71717aOFF|r")
 	menuFrame.btnFade.val:SetText(db.mouseoverFade and "|cff4ade80ON|r" or "|cff71717aOFF|r")
@@ -1432,7 +1580,7 @@ local function ToggleMenu()
 		ApplyHUDShell(m, 22)
 		tinsert(UISpecialFrames, "NerdsDockMenu")
 
-		m.btnSettings = MakeMenuRow(m, -4, "Settings (Rows & Icons)", function()
+		m.btnSettings = MakeMenuRow(m, -4, "Settings (Grid & Icons)", function()
 			m:Hide()
 			ND:ToggleSettings()
 		end)
@@ -1580,9 +1728,17 @@ local function BuildDock()
 	h:SetScript("OnEnter", function(self)
 		local cur = GetDB()
 		local r, g, b = GetClassRGB()
+		local isTopDots = (cur.layoutMode == "VERTICAL") or (cur.layoutMode == "GRID" and cur.handlePos ~= "LEFT")
 		hFill:SetVertexColor(r, g, b, 0.14)
-		self:StyleDots(cur.rows == "VERTICAL", cur.collapsed, true)
-		local rTxt = (cur.rows == "VERTICAL") and "Vertical" or (tostring(cur.rows) .. " Row(s)")
+		self:StyleDots(isTopDots, cur.collapsed, true)
+		local rTxt
+		if cur.layoutMode == "GRID" then
+			rTxt = "Grid (" .. tostring(cur.gridCols or 3) .. " cols)"
+		elseif cur.layoutMode == "VERTICAL" or cur.rows == "VERTICAL" then
+			rTxt = "Vertical"
+		else
+			rTxt = "1 Row"
+		end
 		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
 		GameTooltip:AddLine(GetClassHex() .. "NerdsDock|r", 1, 1, 1)
 		GameTooltip:AddDoubleLine("Layout:", "|cffffffff" .. rTxt .. "|r", 0.68, 0.7, 0.75, 1, 1, 1)
@@ -1590,15 +1746,16 @@ local function BuildDock()
 		GameTooltip:AddDoubleLine("Mouseover Fade:", cur.mouseoverFade and "|cff4ade80ON|r" or "|cff9ca3afOFF|r", 0.68, 0.7, 0.75, 1, 1, 1)
 		GameTooltip:AddLine(" ")
 		GameTooltip:AddLine("|cff9ca3afLeft-Click:|r Collapse / Expand", 1, 1, 1)
-		GameTooltip:AddLine("|cff9ca3afShift+Click:|r Rows & Icons Settings", 1, 1, 1)
+		GameTooltip:AddLine("|cff9ca3afShift+Click:|r Grid & Icons Settings", 1, 1, 1)
 		GameTooltip:AddLine("|cff9ca3afRight-Click:|r Quick Menu", 1, 1, 1)
 		GameTooltip:AddLine("|cff9ca3afDrag:|r Move entire bar", 1, 1, 1)
 		GameTooltip:Show()
 	end)
 	h:SetScript("OnLeave", function(self)
 		local cur = GetDB()
+		local isTopDots = (cur.layoutMode == "VERTICAL") or (cur.layoutMode == "GRID" and cur.handlePos ~= "LEFT")
 		hFill:SetVertexColor(1, 1, 1, 0.025)
-		self:StyleDots(cur.rows == "VERTICAL", cur.collapsed, false)
+		self:StyleDots(isTopDots, cur.collapsed, false)
 		GameTooltip:Hide()
 	end)
 
@@ -1617,6 +1774,14 @@ function ND:ScanAndDock()
 			if pill then
 				local slot = CreateFrame("Frame", nil, f)
 				slot:SetSize(target.width, 20)
+
+				-- Optional subtle tile plate shown in spaced Grid mode (gap > 0)
+				local cellTile = slot:CreateTexture(nil, "BACKGROUND")
+				cellTile:SetAllPoints(slot)
+				cellTile:SetTexture(WHITE_TEX)
+				cellTile:SetVertexColor(1, 1, 1, 0.036)
+				cellTile:Hide()
+				slot.cellTile = cellTile
 
 				-- Subtle accent hover wash + crisp 2px edge stripe
 				local hoverBg = slot:CreateTexture(nil, "BACKGROUND")
@@ -1664,6 +1829,7 @@ function ND:ScanAndDock()
 	if _G.ItemSense and _G.ItemSense.RefreshUI then _G.ItemSense:RefreshUI() end
 	if _G.LivePing and _G.LivePing.RefreshUI then _G.LivePing:RefreshUI() end
 	if _G.PathfinderHub and _G.PathfinderHub.RefreshPill then _G.PathfinderHub:RefreshPill() end
+	if _G.NerdsPanel and _G.NerdsPanel.RefreshPill then _G.NerdsPanel:RefreshPill() end
 	if _G.ElvUI and _G.ElvUI[1] and _G.ElvUI[1].WGAlarm and _G.ElvUI[1].WGAlarm.UpdateTimerDisplay then
 		_G.ElvUI[1].WGAlarm:UpdateTimerDisplay()
 	end
@@ -1798,7 +1964,9 @@ function ND:Layout()
 	if not dockFrame then return end
 	local db = GetDB()
 	local globalMode = db.displayMode or "DEFAULT"
-	local isVert = (db.rows == "VERTICAL")
+	local layoutMode = db.layoutMode or ((db.rows == "VERTICAL") and "VERTICAL" or ((tonumber(db.rows) or 1) >= 2 and "GRID" or "ROW"))
+	local isVert = (layoutMode == "VERTICAL")
+	local isGrid = (layoutMode == "GRID")
 
 	dockFrame:SetScale(db.scale or 1.0)
 
@@ -1826,6 +1994,7 @@ function ND:Layout()
 				end
 
 				local w, h = StyleSlotContents(entry, slotMode)
+				if entry.slot.cellTile then entry.slot.cellTile:Hide() end
 				PositionHoverBar(entry.slot, false)
 				pod:SetSize(w + 2, h + 2)
 
@@ -1863,7 +2032,7 @@ function ND:Layout()
 		HideUnusedDividers(1)
 		handleBtn:ClearAllPoints()
 		handleBtn:SetPoint("TOPLEFT", dockFrame, "TOPLEFT", 1, -1)
-		if isVert then
+		if isVert or (isGrid and db.handlePos ~= "LEFT") then
 			handleBtn:SetSize(28, VHANDLE_H)
 			handleBtn:StyleDots(true, true, false)
 			dockFrame:SetSize(30, VHANDLE_H + 2)
@@ -1882,6 +2051,7 @@ function ND:Layout()
 	cellH = 22
 	for i = 1, #visible do
 		local slotMode = GetSlotMode(visible[i].target.id, db)
+		if visible[i].slot.cellTile then visible[i].slot.cellTile:Hide() end
 		local w, h = StyleSlotContents(visible[i], slotMode)
 		PositionHoverBar(visible[i].slot, isVert)
 		widths[i] = w
@@ -1923,8 +2093,7 @@ function ND:Layout()
 	end
 
 	-- LAYOUT B: SINGLE HORIZONTAL ROW (1 Row — Compact Natural Widths)
-	local numRows = tonumber(db.rows) or 1
-	if numRows <= 1 or #visible == 1 then
+	if not isGrid or #visible == 1 then
 		handleBtn:ClearAllPoints()
 		handleBtn:SetPoint("TOPLEFT", dockFrame, "TOPLEFT", 1, -1)
 		handleBtn:SetSize(HANDLE_W, cellH)
@@ -1953,47 +2122,74 @@ function ND:Layout()
 		return
 	end
 
-	-- LAYOUT C: MULTI-ROW GRID (2 Rows or 3 Rows — Aligned Columns)
-	local R = min(numRows, #visible)
-	local C = ceil(#visible / R)
-	local colW = maxW
-	local totalH = R * cellH + (R - 1) + 2
-	local totalW = 1 + HANDLE_W + 1 + C * colW + (C - 1) + 1
+	-- LAYOUT C: TRUE CUSTOMIZABLE GRID SYSTEM (Cols x Rows, Gap, Pad, Top/Left Handle)
+	local C = max(1, min(tonumber(db.gridCols) or 3, #visible))
+	local R = ceil(#visible / C)
+	local gap = max(0, min(8, tonumber(db.gridGap) or 2))
+	local pad = max(0, min(10, tonumber(db.gridPad) or 2))
+	local topHandle = (db.handlePos ~= "LEFT")
+	local colW = max(28, maxW)
+	local sepStep = (gap > 0) and gap or 1
 
-	handleBtn:ClearAllPoints()
-	handleBtn:SetPoint("TOPLEFT", dockFrame, "TOPLEFT", 1, -1)
-	handleBtn:SetSize(HANDLE_W, totalH - 2)
-	handleBtn:StyleDots(false, false, false)
+	local gridInnerW = C * colW + (C - 1) * sepStep
+	local gridInnerH = R * cellH + (R - 1) * sepStep
 
-	-- Vertical divider after handle
-	local hd = AcquireDivider(divIdx); divIdx = divIdx + 1
-	hd:SetSize(1, totalH - 4)
-	hd:SetPoint("TOPLEFT", dockFrame, "TOPLEFT", 1 + HANDLE_W, -2)
+	local gridX, gridY, totalW, totalH
+	if topHandle then
+		totalW = 1 + pad + gridInnerW + pad + 1
+		totalH = 1 + VHANDLE_H + 1 + pad + gridInnerH + pad + 1
+		gridX = 1 + pad
+		gridY = 1 + VHANDLE_H + 1 + pad
 
-	-- Column dividers
-	local gridX = 1 + HANDLE_W + 1
-	for c = 1, C - 1 do
-		local vd = AcquireDivider(divIdx); divIdx = divIdx + 1
-		vd:SetSize(1, totalH - 4)
-		vd:SetPoint("TOPLEFT", dockFrame, "TOPLEFT", gridX + c * colW + (c - 1), -2)
+		handleBtn:ClearAllPoints()
+		handleBtn:SetPoint("TOPLEFT", dockFrame, "TOPLEFT", 1, -1)
+		handleBtn:SetSize(totalW - 2, VHANDLE_H)
+		handleBtn:StyleDots(true, false, false)
+
+		local hd = AcquireDivider(divIdx); divIdx = divIdx + 1
+		hd:SetSize(totalW - 4, 1)
+		hd:SetPoint("TOPLEFT", dockFrame, "TOPLEFT", 2, -(1 + VHANDLE_H))
+	else
+		totalW = 1 + HANDLE_W + 1 + pad + gridInnerW + pad + 1
+		totalH = 1 + pad + gridInnerH + pad + 1
+		gridX = 1 + HANDLE_W + 1 + pad
+		gridY = 1 + pad
+
+		handleBtn:ClearAllPoints()
+		handleBtn:SetPoint("TOPLEFT", dockFrame, "TOPLEFT", 1, -1)
+		handleBtn:SetSize(HANDLE_W, totalH - 2)
+		handleBtn:StyleDots(false, false, false)
+
+		local hd = AcquireDivider(divIdx); divIdx = divIdx + 1
+		hd:SetSize(1, totalH - 4)
+		hd:SetPoint("TOPLEFT", dockFrame, "TOPLEFT", 1 + HANDLE_W, -2)
 	end
 
-	-- Row dividers
-	local gridW = C * colW + (C - 1)
-	for r = 1, R - 1 do
-		local rd = AcquireDivider(divIdx); divIdx = divIdx + 1
-		rd:SetSize(gridW - 2, 1)
-		rd:SetPoint("TOPLEFT", dockFrame, "TOPLEFT", gridX + 1, -(1 + r * cellH + (r - 1)))
+	-- Hairline internal grid dividers only when gap == 0 (when gap > 0, cells render as crisp spaced tiles!)
+	if gap == 0 then
+		for c = 1, C - 1 do
+			local vd = AcquireDivider(divIdx); divIdx = divIdx + 1
+			vd:SetSize(1, gridInnerH)
+			vd:SetPoint("TOPLEFT", dockFrame, "TOPLEFT", gridX + c * colW + (c - 1), -gridY)
+		end
+		for r = 1, R - 1 do
+			local rd = AcquireDivider(divIdx); divIdx = divIdx + 1
+			rd:SetSize(gridInnerW, 1)
+			rd:SetPoint("TOPLEFT", dockFrame, "TOPLEFT", gridX, -(gridY + r * cellH + (r - 1)))
+		end
 	end
 
-	-- Place visible slots
+	-- Place visible slots into C x R grid
 	for i = 1, #visible do
 		local row = floor((i - 1) / C)
 		local col = (i - 1) % C
-		local sx = gridX + col * (colW + 1)
-		local sy = 1 + row * (cellH + 1)
+		local sx = gridX + col * (colW + sepStep)
+		local sy = gridY + row * (cellH + sepStep)
 
 		local entry = visible[i]
+		if entry.slot.cellTile then
+			if gap > 0 then entry.slot.cellTile:Show() else entry.slot.cellTile:Hide() end
+		end
 		entry.slot:ClearAllPoints()
 		entry.slot:SetSize(colW, cellH)
 		entry.slot:SetPoint("TOPLEFT", dockFrame, "TOPLEFT", sx, -sy)
@@ -2069,13 +2265,48 @@ SlashCmdList["NERDSDOCK"] = function(msg)
 		DEFAULT_CHAT_FRAME:AddMessage("|cff38bdf8[NerdsDock]|r Mouseover Fade: " .. (db.mouseoverFade and "|cff4ade80ON|r" or "|cfff87171OFF|r"))
 		UpdateVisibility()
 		RefreshSettings()
-	elseif cmd == "rows" then
-		if arg == "1" or arg == "2" or arg == "3" then
-			db.rows = tonumber(arg)
-		elseif arg == "v" or arg == "vert" or arg == "vertical" then
-			db.rows = "VERTICAL"
+	elseif cmd == "grid" then
+		local n = tonumber(arg)
+		db.layoutMode = "GRID"
+		if n and n >= 1 and n <= 8 then
+			db.gridCols = floor(n)
+		end
+		ND:Layout()
+		RefreshSettings()
+		DEFAULT_CHAT_FRAME:AddMessage("|cff38bdf8[NerdsDock]|r Grid layout: " .. (db.gridCols or 3) .. " columns.")
+	elseif cmd == "gap" then
+		local n = tonumber(arg)
+		if n and n >= 0 and n <= 8 then
+			db.gridGap = floor(n)
+			db.layoutMode = "GRID"
+			ND:Layout()
+			RefreshSettings()
 		else
-			DEFAULT_CHAT_FRAME:AddMessage("|cff38bdf8[NerdsDock]|r Usage: /dock rows 1 | 2 | 3 | vertical")
+			DEFAULT_CHAT_FRAME:AddMessage("|cff38bdf8[NerdsDock]|r Usage: /dock gap 0..8")
+		end
+	elseif cmd == "pad" then
+		local n = tonumber(arg)
+		if n and n >= 0 and n <= 10 then
+			db.gridPad = floor(n)
+			db.layoutMode = "GRID"
+			ND:Layout()
+			RefreshSettings()
+		else
+			DEFAULT_CHAT_FRAME:AddMessage("|cff38bdf8[NerdsDock]|r Usage: /dock pad 0..10")
+		end
+	elseif cmd == "grip" then
+		db.handlePos = (arg == "left") and "LEFT" or "TOP"
+		ND:Layout()
+		RefreshSettings()
+	elseif cmd == "rows" then
+		if arg == "1" then
+			db.layoutMode = "ROW"; db.rows = 1
+		elseif arg == "2" or arg == "3" then
+			db.layoutMode = "GRID"; db.rows = tonumber(arg)
+		elseif arg == "v" or arg == "vert" or arg == "vertical" then
+			db.layoutMode = "VERTICAL"; db.rows = "VERTICAL"
+		else
+			DEFAULT_CHAT_FRAME:AddMessage("|cff38bdf8[NerdsDock]|r Usage: /dock rows 1 | 2 | 3 | vertical  OR  /dock grid <1-8>")
 			return
 		end
 		ND:Layout()
@@ -2101,6 +2332,11 @@ SlashCmdList["NERDSDOCK"] = function(msg)
 		db.pos = nil
 		db.collapsed = false
 		db.rows = 1
+		db.layoutMode = "ROW"
+		db.gridCols = 3
+		db.gridGap = 2
+		db.gridPad = 2
+		db.handlePos = "TOP"
 		db.displayMode = "DEFAULT"
 		db.scale = 1.0
 		db.hidden = {}
