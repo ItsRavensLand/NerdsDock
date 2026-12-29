@@ -82,6 +82,7 @@ local DOCK_TARGETS = {
 	{ id = "LivePing",    frameName = "LivePingPill",         width = 58, label = "LivePing",    defaultWord = "LP", defaultIcon = MEDIA_DIR .. "lp.tga", isGlyph = true },
 	{ id = "Pathfinder",  frameName = "PathfinderPill",       width = 56, label = "Pathfinder",  defaultWord = "PF", defaultIcon = MEDIA_DIR .. "pf.tga", isGlyph = true },
 	{ id = "NerdsPanel",  frameName = "NerdsPanelPill",       width = 58, label = "NerdsPanel",  defaultWord = "CP", defaultIcon = MEDIA_DIR .. "cp.tga", isGlyph = true },
+	{ id = "NerdsVault",  frameName = "NerdsVaultPill",       width = 62, label = "NerdsVault",  defaultWord = "NV", defaultIcon = MEDIA_DIR .. "nv.tga", isGlyph = true },
 }
 
 local TARGET_BY_ID = {}
@@ -1830,6 +1831,7 @@ function ND:ScanAndDock()
 	if _G.LivePing and _G.LivePing.RefreshUI then _G.LivePing:RefreshUI() end
 	if _G.PathfinderHub and _G.PathfinderHub.RefreshPill then _G.PathfinderHub:RefreshPill() end
 	if _G.NerdsPanel and _G.NerdsPanel.RefreshPill then _G.NerdsPanel:RefreshPill() end
+	if _G.NerdsVault and _G.NerdsVault.RefreshPill then _G.NerdsVault:RefreshPill() end
 	if _G.ElvUI and _G.ElvUI[1] and _G.ElvUI[1].WGAlarm and _G.ElvUI[1].WGAlarm.UpdateTimerDisplay then
 		_G.ElvUI[1].WGAlarm:UpdateTimerDisplay()
 	end
