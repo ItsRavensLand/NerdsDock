@@ -80,6 +80,7 @@ local DOCK_TARGETS = {
 	{ id = "RaidReplay",  frameName = "RaidReplayPill",       width = 58, label = "RaidReplay",  defaultWord = "RP", defaultIcon = MEDIA_DIR .. "rp.tga", isGlyph = true },
 	{ id = "ItemSense",   frameName = "ItemSenseMiniPill",    width = 72, label = "ItemSense",   defaultWord = "IS", defaultIcon = MEDIA_DIR .. "is.tga", isGlyph = true, hasNativeIcon = true },
 	{ id = "LivePing",    frameName = "LivePingPill",         width = 58, label = "LivePing",    defaultWord = "LP", defaultIcon = MEDIA_DIR .. "lp.tga", isGlyph = true },
+	{ id = "Pathfinder",  frameName = "PathfinderPill",       width = 56, label = "Pathfinder",  defaultWord = "PF", defaultIcon = MEDIA_DIR .. "pf.tga", isGlyph = true },
 }
 
 local TARGET_BY_ID = {}
@@ -121,10 +122,19 @@ local menuFrame     = nil
 local settingsFrame = nil
 local iconPicker    = nil
 local dockedById    = {} -- [id] = { slot, pill, target }
+local floatPods     = {} -- [id] = floating Obsidian mini-pod frame
 local divPool       = {} -- reusable 1px grid divider textures
 local isHovered     = false
 local inCombat      = false
 local hoverCheckT   = 0
+
+local STYLE_CYCLE = { false, "DEFAULT", "ICON_TEXT", "ICON_ONLY", "WORDS" }
+local STYLE_LABELS = {
+	DEFAULT   = "Default",
+	ICON_TEXT = "Icon+Txt",
+	ICON_ONLY = "Icons",
+	WORDS     = "Letters",
+}
 
 -- SavedVariables & Defaults -----------------------------------------
 
@@ -165,8 +175,41 @@ local function GetDB()
 		NerdsDockDB.glyphPackV1 = true
 	end
 	if type(NerdsDockDB.words) ~= "table" then NerdsDockDB.words = {} end
+	if type(NerdsDockDB.floating) ~= "table" then NerdsDockDB.floating = {} end
+	if type(NerdsDockDB.floatPos) ~= "table" then NerdsDockDB.floatPos = {} end
+	if type(NerdsDockDB.slotStyles) ~= "table" then NerdsDockDB.slotStyles = {} end
 	EnsureOrderTable(NerdsDockDB)
 	return NerdsDockDB
+end
+
+local function GetSlotMode(id, db)
+	db = db or GetDB()
+	return db.slotStyles[id] or db.displayMode or "DEFAULT"
+end
+
+function ND:IsAddonFloating(id)
+	local db = GetDB()
+	return db.floating[id] and true or false
+end
+
+function ND:SetAddonFloating(id, isFloat)
+	local db = GetDB()
+	db.floating[id] = isFloat and true or nil
+	self:Layout()
+	if RefreshSettings then RefreshSettings() end
+end
+
+function ND:GetAddonStyle(id)
+	local db = GetDB()
+	return db.slotStyles[id] -- nil means Auto (follow bar)
+end
+
+function ND:SetAddonStyle(id, mode)
+	local db = GetDB()
+	if mode == "AUTO" or mode == false then mode = nil end
+	db.slotStyles[id] = mode
+	self:Layout()
+	if RefreshSettings then RefreshSettings() end
 end
 
 -- Helpers (Ultra-Minimal Compact HUD System) ------------------------
@@ -310,6 +353,23 @@ local function NeutralizePillLook(pill, target, slot)
 		end
 		if pill.SetMovable then
 			pill:SetMovable(false)
+		end
+		if pill.SetScript then
+			pill:SetScript("OnDragStart", function(self)
+				if self._ndFloatPod then
+					self._drag = true
+					self._ndFloatPod:StartMoving()
+				end
+			end)
+			pill:SetScript("OnDragStop", function(self)
+				if self._ndFloatPod then
+					self._ndFloatPod:StopMovingOrSizing()
+					self._drag = false
+					local cur = GetDB()
+					local p, _, rp, x, y = self._ndFloatPod:GetPoint()
+					cur.floatPos[target.id] = { p = p, rp = rp, x = floor(x + 0.5), y = floor(y + 0.5) }
+				end
+			end)
 		end
 
 		local origBg = pill.SetBackdropColor
@@ -805,20 +865,40 @@ RefreshSettings = function()
 	settingsFrame.swCombat:SetOn(db.hideInCombat)
 	settingsFrame.swFade:SetOn(db.mouseoverFade)
 
-	-- Addon slot rows in exact user order
+	-- Show ONLY loaded/docked addons in exact user order & dynamically fit window height
+	local loadedOrder = {}
+	for k = 1, #db.order do
+		local id = db.order[k]
+		if id and TARGET_BY_ID[id] and dockedById[id] then
+			tinsert(loadedOrder, { id = id, orderIdx = k })
+		end
+	end
+
+	local count = #loadedOrder
+	if settingsFrame.emptySlotsFS then
+		if count == 0 then settingsFrame.emptySlotsFS:Show() else settingsFrame.emptySlotsFS:Hide() end
+	end
+
 	for idx = 1, #settingsFrame.slotRows do
 		local rowUI = settingsFrame.slotRows[idx]
-		local id = db.order[idx]
-		local t = id and TARGET_BY_ID[id]
-		if t then
+		local item = loadedOrder[idx]
+		if item then
+			local id = item.id
+			local t = TARGET_BY_ID[id]
 			rowUI.addonId = id
-			local isDetected = dockedById[id] ~= nil
-			local isVisible  = not db.hidden[id]
+			rowUI.orderIdx = item.orderIdx
+			rowUI.prevOrderIdx = loadedOrder[idx - 1] and loadedOrder[idx - 1].orderIdx or nil
+			rowUI.nextOrderIdx = loadedOrder[idx + 1] and loadedOrder[idx + 1].orderIdx or nil
+
+			local isVisible = not db.hidden[id]
+			local isFloat   = db.floating[id] and true or false
+			local customSty = db.slotStyles[id]
+			local effMode   = customSty or db.displayMode or "DEFAULT"
 			local tex, isCustomIcon, isGlyph = ResolveIconTexture(id)
-			local coloredWord, _, isCustomWord = ResolveWordBadge(id)
+			local coloredWord = ResolveWordBadge(id)
 
 			rowUI.idxFS:SetText(tostring(idx))
-			if db.displayMode == "WORDS" then
+			if effMode == "WORDS" then
 				rowUI.iconTex:Hide()
 				rowUI.wordFS:SetText(coloredWord)
 				rowUI.wordFS:Show()
@@ -835,31 +915,97 @@ RefreshSettings = function()
 				rowUI.iconTex:Show()
 			end
 			rowUI.nameFS:SetText(t.label)
-			if isDetected then
-				rowUI.nameFS:SetTextColor(isVisible and 0.92 or 0.48, isVisible and 0.94 or 0.50, isVisible and 0.97 or 0.55)
-				if db.displayMode == "WORDS" then
-					rowUI.statusFS:SetText(isCustomWord and "|cff38bdf8Custom Word|r" or "|cff71717aWord Icon|r")
-				else
-					rowUI.statusFS:SetText(isCustomIcon and "|cff38bdf8Custom Icon|r" or "|cff71717aActive|r")
-				end
+			rowUI.nameFS:SetTextColor(isVisible and 0.92 or 0.48, isVisible and 0.94 or 0.50, isVisible and 0.97 or 0.55)
+
+			-- Per-addon Style button
+			if customSty then
+				rowUI.styleBtn:SetTag(STYLE_LABELS[customSty] or customSty, true)
 			else
-				rowUI.nameFS:SetTextColor(0.45, 0.47, 0.52)
-				rowUI.statusFS:SetText("|cff52525bNot Loaded|r")
+				rowUI.styleBtn:SetTag("Auto", false)
 			end
+
+			-- Per-addon Dock / Float button
+			rowUI.floatBtn:SetTag(isFloat and "Float" or "Dock", isFloat)
+
 			rowUI.visSwitch:SetOn(isVisible)
 			rowUI.upBtn:SetAlpha(idx == 1 and 0.35 or 1.0)
-			rowUI.downBtn:SetAlpha(idx == #db.order and 0.35 or 1.0)
+			rowUI.downBtn:SetAlpha(idx == count and 0.35 or 1.0)
 			rowUI:Show()
 		else
+			rowUI.addonId = nil
 			rowUI:Hide()
 		end
 	end
+
+	settingsFrame:SetHeight(184 + max(1, count) * 30 + 44)
+end
+
+local function MakeTagBtn(parent, w, h, onClick)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetSize(w, h)
+	b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	local fill = b:CreateTexture(nil, "BACKGROUND")
+	fill:SetAllPoints(b)
+	fill:SetTexture(WHITE_TEX)
+	fill:SetVertexColor(1, 1, 1, 0.05)
+	b._fill = fill
+
+	local ul = b:CreateTexture(nil, "OVERLAY")
+	ul:SetHeight(1)
+	ul:SetPoint("BOTTOMLEFT", 2, 0)
+	ul:SetPoint("BOTTOMRIGHT", -2, 0)
+	ul:SetTexture(WHITE_TEX)
+	ul:Hide()
+	b._ul = ul
+
+	local fs = b:CreateFontString(nil, "OVERLAY")
+	SetHUDFont(fs, 9.5)
+	fs:SetPoint("CENTER", 0, 0)
+	b.fs = fs
+
+	function b:SetTag(text, active)
+		self._active = active
+		self.fs:SetText(text)
+		local r, g, bc = GetClassRGB()
+		if active then
+			self._fill:SetVertexColor(r, g, bc, 0.24)
+			self.fs:SetTextColor(1, 1, 1)
+			self._ul:SetVertexColor(r, g, bc, 0.95)
+			self._ul:Show()
+		else
+			self._fill:SetVertexColor(1, 1, 1, 0.05)
+			self.fs:SetTextColor(0.64, 0.68, 0.76)
+			self._ul:Hide()
+		end
+	end
+
+	b:SetScript("OnEnter", function(self)
+		if self._active then
+			local r, g, bc = GetClassRGB()
+			self._fill:SetVertexColor(r, g, bc, 0.34)
+		else
+			self._fill:SetVertexColor(1, 1, 1, 0.11)
+			self.fs:SetTextColor(0.92, 0.94, 0.98)
+		end
+		if self._ttTitle then
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:AddLine(self._ttTitle, 1, 1, 1)
+			if self._ttDesc then GameTooltip:AddLine(self._ttDesc, 0.7, 0.74, 0.80, true) end
+			GameTooltip:Show()
+		end
+	end)
+	b:SetScript("OnLeave", function(self)
+		self:SetTag(self.fs:GetText() or "", self._active)
+		GameTooltip:Hide()
+	end)
+	b:SetScript("OnClick", onClick)
+	return b
 end
 
 local function BuildSettingsFrame()
 	if settingsFrame then return settingsFrame end
 	local f = CreateFrame("Frame", "NerdsDockSettings", UIParent)
-	f:SetSize(348, 408)
+	f:SetSize(412, 408)
 	f:SetPoint("CENTER", UIParent, "CENTER", 0, 30)
 	f:SetFrameStrata("HIGH")
 	f:SetToplevel(true)
@@ -888,7 +1034,7 @@ local function BuildSettingsFrame()
 	SetHUDFont(sub, 10)
 	sub:SetPoint("LEFT", title, "RIGHT", 6, -1)
 	sub:SetTextColor(0.48, 0.52, 0.60)
-	sub:SetText("Layout & Icons")
+	sub:SetText("Layout, Float & Icons")
 
 	local closeBtn = MakeGhostClose(f, function() f:Hide() end)
 	closeBtn:SetPoint("TOPRIGHT", -6, -5)
@@ -901,7 +1047,7 @@ local function BuildSettingsFrame()
 	hLine:SetVertexColor(1, 1, 1, 0.06)
 
 	-- SECTION 1: LAYOUT
-	MakeSectionTitle(f, -37, "LAYOUT")
+	MakeSectionTitle(f, -37, "GLOBAL LAYOUT")
 
 	local rowLbl = f:CreateFontString(nil, "OVERLAY")
 	SetHUDFont(rowLbl, 10.5)
@@ -918,13 +1064,13 @@ local function BuildSettingsFrame()
 	f.rowBtns = {}
 	for i = 1, #rowOpts do
 		local opt = rowOpts[i]
-		local b = MakeSegButton(f, 59, 21, opt.lbl, function()
+		local b = MakeSegButton(f, 74, 21, opt.lbl, function()
 			local db = GetDB()
 			db.rows = opt.val
 			ND:Layout()
 			RefreshSettings()
 		end)
-		b:SetPoint("TOPLEFT", 90 + (i - 1) * 62, -54)
+		b:SetPoint("TOPLEFT", 90 + (i - 1) * 78, -54)
 		f.rowBtns[i] = b
 	end
 
@@ -943,13 +1089,13 @@ local function BuildSettingsFrame()
 	f.modeBtns = {}
 	for i = 1, #modeOpts do
 		local opt = modeOpts[i]
-		local b = MakeSegButton(f, 59, 21, opt.lbl, function()
+		local b = MakeSegButton(f, 74, 21, opt.lbl, function()
 			local db = GetDB()
 			db.displayMode = opt.val
 			ND:Layout()
 			RefreshSettings()
 		end)
-		b:SetPoint("TOPLEFT", 90 + (i - 1) * 62, -80)
+		b:SetPoint("TOPLEFT", 90 + (i - 1) * 78, -80)
 		f.modeBtns[i] = b
 	end
 
@@ -1001,7 +1147,7 @@ local function BuildSettingsFrame()
 
 	local fLbl = f:CreateFontString(nil, "OVERLAY")
 	SetHUDFont(fLbl, 10)
-	fLbl:SetPoint("TOPLEFT", 174, -140)
+	fLbl:SetPoint("TOPLEFT", 214, -140)
 	fLbl:SetTextColor(0.70, 0.74, 0.82)
 	fLbl:SetText("Mouseover Fade")
 
@@ -1014,13 +1160,21 @@ local function BuildSettingsFrame()
 	end)
 	f.swFade:SetPoint("TOPRIGHT", -12, -136)
 
-	-- SECTION 2: BUTTONS, ORDER & ICONS
-	MakeSectionTitle(f, -166, "SLOTS  ·  CLICK ICON TO CHANGE")
+	-- SECTION 2: BUTTONS, PER-ADDON STYLE, FLOAT & ORDER
+	MakeSectionTitle(f, -166, "SLOTS  ·  PER-ADDON STYLE & FLOAT (DRAG ANYWHERE)")
+
+	local emptyFS = f:CreateFontString(nil, "OVERLAY")
+	SetHUDFont(emptyFS, 10)
+	emptyFS:SetPoint("TOP", f, "TOP", 0, -193)
+	emptyFS:SetTextColor(0.55, 0.58, 0.66)
+	emptyFS:SetText("No Council of Nerds addons currently loaded.")
+	emptyFS:Hide()
+	f.emptySlotsFS = emptyFS
 
 	f.slotRows = {}
 	for i = 1, #DOCK_TARGETS do
 		local row = CreateFrame("Frame", nil, f)
-		row:SetSize(324, 29)
+		row:SetSize(388, 29)
 		row:SetPoint("TOPLEFT", 12, -184 - (i - 1) * 30)
 
 		local rBg = row:CreateTexture(nil, "BACKGROUND")
@@ -1085,39 +1239,72 @@ local function BuildSettingsFrame()
 		nameFS:SetPoint("LEFT", icBtn, "RIGHT", 8, 0)
 		row.nameFS = nameFS
 
-		local statusFS = row:CreateFontString(nil, "OVERLAY")
-		SetHUDFont(statusFS, 9)
-		statusFS:SetPoint("LEFT", nameFS, "RIGHT", 6, 0)
-		row.statusFS = statusFS
+		-- Per-Addon Style Override Button (Auto -> Default -> Icon+Txt -> Icons -> Letters)
+		local styleBtn = MakeTagBtn(row, 58, 19, function(_, btn)
+			if not row.addonId then return end
+			local db = GetDB()
+			if btn == "RightButton" then
+				db.slotStyles[row.addonId] = nil
+			else
+				local cur = db.slotStyles[row.addonId] or false
+				local nextVal = false
+				for idx = 1, #STYLE_CYCLE do
+					if STYLE_CYCLE[idx] == cur then
+						nextVal = STYLE_CYCLE[(idx % #STYLE_CYCLE) + 1]
+						break
+					end
+				end
+				db.slotStyles[row.addonId] = nextVal or nil
+			end
+			ND:Layout()
+			RefreshSettings()
+		end)
+		styleBtn._ttTitle = "Per-Addon Style"
+		styleBtn._ttDesc = "Left-Click: cycle (Auto / Default / Icon+Txt / Icons / Letters)\nRight-Click: reset to Auto (follow bar)"
+		styleBtn:SetPoint("RIGHT", -144, 0)
+		row.styleBtn = styleBtn
+
+		-- Per-Addon Dock / Float Toggle (detach to drag anywhere on screen)
+		local floatBtn = MakeTagBtn(row, 44, 19, function()
+			if not row.addonId then return end
+			local db = GetDB()
+			db.floating[row.addonId] = not db.floating[row.addonId] and true or nil
+			ND:Layout()
+			RefreshSettings()
+		end)
+		floatBtn._ttTitle = "Dock / Float"
+		floatBtn._ttDesc = "Float detaches just this addon into its own draggable pill so you can place it anywhere on your screen."
+		floatBtn:SetPoint("RIGHT", -97, 0)
+		row.floatBtn = floatBtn
 
 		-- Show / Hide Switch
-		local visSw = MakeSwitchPill(row, 42, 19, function()
+		local visSw = MakeSwitchPill(row, 40, 19, function()
 			if not row.addonId then return end
 			local db = GetDB()
 			db.hidden[row.addonId] = not db.hidden[row.addonId]
 			ND:Layout()
 			RefreshSettings()
 		end)
-		visSw:SetPoint("RIGHT", -56, 0)
+		visSw:SetPoint("RIGHT", -53, 0)
 		row.visSwitch = visSw
 
-		-- Move Up
-		local upBtn = MakeSmallBtn(row, 23, 19, "Up", function()
+		-- Move Up (swaps with previous loaded addon in db.order)
+		local upBtn = MakeSmallBtn(row, 22, 19, "Up", function()
 			local db = GetDB()
-			if i > 1 and db.order[i] and db.order[i - 1] then
-				db.order[i], db.order[i - 1] = db.order[i - 1], db.order[i]
+			if row.orderIdx and row.prevOrderIdx and db.order[row.orderIdx] and db.order[row.prevOrderIdx] then
+				db.order[row.orderIdx], db.order[row.prevOrderIdx] = db.order[row.prevOrderIdx], db.order[row.orderIdx]
 				ND:Layout()
 				RefreshSettings()
 			end
 		end)
-		upBtn:SetPoint("RIGHT", -29, 0)
+		upBtn:SetPoint("RIGHT", -28, 0)
 		row.upBtn = upBtn
 
-		-- Move Down
-		local dnBtn = MakeSmallBtn(row, 23, 19, "Dn", function()
+		-- Move Down (swaps with next loaded addon in db.order)
+		local dnBtn = MakeSmallBtn(row, 22, 19, "Dn", function()
 			local db = GetDB()
-			if i < #db.order and db.order[i] and db.order[i + 1] then
-				db.order[i], db.order[i + 1] = db.order[i + 1], db.order[i]
+			if row.orderIdx and row.nextOrderIdx and db.order[row.orderIdx] and db.order[row.nextOrderIdx] then
+				db.order[row.orderIdx], db.order[row.nextOrderIdx] = db.order[row.nextOrderIdx], db.order[row.orderIdx]
 				ND:Layout()
 				RefreshSettings()
 			end
@@ -1142,6 +1329,9 @@ local function BuildSettingsFrame()
 		db.hidden = {}
 		db.icons = {}
 		db.words = {}
+		db.floating = {}
+		db.floatPos = {}
+		db.slotStyles = {}
 		db.rows = 1
 		db.displayMode = "DEFAULT"
 		db.scale = 1.0
@@ -1155,10 +1345,15 @@ local function BuildSettingsFrame()
 	local rstPos = MakeSmallBtn(f, 88, 20, "Reset Pos", function()
 		local db = GetDB()
 		db.pos = nil
+		db.floatPos = {}
 		db.collapsed = false
 		if dockFrame then
 			dockFrame:ClearAllPoints()
 			dockFrame:SetPoint("TOP", UIParent, "TOP", 0, -4)
+		end
+		for _, pod in pairs(floatPods) do
+			pod:ClearAllPoints()
+			pod:SetPoint("TOP", UIParent, "TOP", 0, -68)
 		end
 		ND:Layout()
 	end)
@@ -1468,6 +1663,7 @@ function ND:ScanAndDock()
 	if _G.RaidReplay and _G.RaidReplay.RefreshUI then _G.RaidReplay:RefreshUI() end
 	if _G.ItemSense and _G.ItemSense.RefreshUI then _G.ItemSense:RefreshUI() end
 	if _G.LivePing and _G.LivePing.RefreshUI then _G.LivePing:RefreshUI() end
+	if _G.PathfinderHub and _G.PathfinderHub.RefreshPill then _G.PathfinderHub:RefreshPill() end
 	if _G.ElvUI and _G.ElvUI[1] and _G.ElvUI[1].WGAlarm and _G.ElvUI[1].WGAlarm.UpdateTimerDisplay then
 		_G.ElvUI[1].WGAlarm:UpdateTimerDisplay()
 	end
@@ -1504,20 +1700,21 @@ local function PositionHoverBar(slot, isVertical)
 	end
 end
 
-local function CenterPillLabel(pill)
+local function CenterPillLabel(pill, offsetX)
+	offsetX = offsetX or 0
 	if pill.dot then pill.dot:Hide() end
 	if pill.icon then pill.icon:SetAlpha(0) end
 	if pill.fs then
 		pill.fs:ClearAllPoints()
-		pill.fs:SetPoint("CENTER", pill, "CENTER", 0, 0)
+		pill.fs:SetPoint("CENTER", pill, "CENTER", offsetX, 0)
 		pill.fs:SetJustifyH("CENTER")
 	elseif pill.label then
 		pill.label:ClearAllPoints()
-		pill.label:SetPoint("CENTER", pill, "CENTER", 0, 0)
+		pill.label:SetPoint("CENTER", pill, "CENTER", offsetX, 0)
 		pill.label:SetJustifyH("CENTER")
 	elseif pill.text then
 		pill.text:ClearAllPoints()
-		pill.text:SetPoint("CENTER", pill, "CENTER", 0, 0)
+		pill.text:SetPoint("CENTER", pill, "CENTER", offsetX, 0)
 		pill.text:SetJustifyH("CENTER")
 	end
 end
@@ -1529,16 +1726,17 @@ local function StyleSlotContents(entry, displayMode)
 	local tex, isCustom, isGlyph = ResolveIconTexture(target.id)
 	slot._isGlyph = false
 
+	pill:ClearAllPoints()
+	pill:SetAllPoints(slot)
+
 	if displayMode == "WORDS" then
 		-- Crisp 2-letter monogram (1st letter class accent, 2nd bright white), keeping pill click & tooltip live!
 		pill:SetAlpha(0)
-		pill:ClearAllPoints()
-		pill:SetAllPoints(slot)
 		slot.customIcon:Hide()
 		local coloredWord, rawWord = ResolveWordBadge(target.id)
 		slot.wordFS:SetText(coloredWord)
 		slot.wordFS:Show()
-		return (#rawWord >= 3) and 34 or 28
+		return (#rawWord >= 3) and 34 or 28, 28
 	end
 
 	if slot.wordFS then slot.wordFS:Hide() end
@@ -1546,19 +1744,16 @@ local function StyleSlotContents(entry, displayMode)
 	if displayMode == "ICON_ONLY" then
 		-- Hide pill visuals while keeping its click + hover tooltip 100% active!
 		pill:SetAlpha(0)
-		pill:ClearAllPoints()
-		pill:SetAllPoints(slot)
 		slot._isGlyph = isGlyph
 		slot.customIcon:ClearAllPoints()
 		slot.customIcon:SetPoint("CENTER", slot, "CENTER", 0, 0)
 		ApplyIconVisual(slot.customIcon, tex, isGlyph, isGlyph and 17 or 16)
 		slot.customIcon:Show()
-		return 28
+		return 28, 28
 	end
 
-	-- Visible text modes (DEFAULT or ICON_TEXT): pure centered info, zero redundant dots/old spell boxes
+	-- Visible text modes (DEFAULT or ICON_TEXT): pure centered info, full-tile click/drag hit area!
 	pill:SetAlpha(1)
-	CenterPillLabel(pill)
 
 	local showCustomIcon = (displayMode == "ICON_TEXT") or isCustom
 	if showCustomIcon then
@@ -1567,48 +1762,103 @@ local function StyleSlotContents(entry, displayMode)
 		slot.customIcon:SetPoint("LEFT", slot, "LEFT", 8, 0)
 		ApplyIconVisual(slot.customIcon, tex, isGlyph, 15)
 		slot.customIcon:Show()
-
-		pill:ClearAllPoints()
-		pill:SetPoint("TOPLEFT", slot, "TOPLEFT", 26, 0)
-		pill:SetPoint("BOTTOMRIGHT", slot, "BOTTOMRIGHT", -4, 0)
-		return target.width + 28
+		CenterPillLabel(pill, 10)
+		return target.width + 26, 26
 	else
 		slot.customIcon:Hide()
-		pill:ClearAllPoints()
-		pill:SetAllPoints(slot)
-		return target.width
+		CenterPillLabel(pill, 0)
+		return target.width, 22
 	end
 end
 
--- Master Multi-Row / Vertical Layout Engine -------------------------
+local function EnsureFloatPod(id)
+	if floatPods[id] then return floatPods[id] end
+	local pod = CreateFrame("Frame", "NerdsDockFloat_" .. id, UIParent)
+	pod:SetFrameStrata("MEDIUM")
+	pod:SetClampedToScreen(true)
+	pod:SetMovable(true)
+	pod:EnableMouse(true)
+	pod:RegisterForDrag("LeftButton")
+	pod:SetScript("OnDragStart", function(self) self:StartMoving() end)
+	pod:SetScript("OnDragStop", function(self)
+		self:StopMovingOrSizing()
+		local db = GetDB()
+		local p, _, rp, x, y = self:GetPoint()
+		db.floatPos[id] = { p = p, rp = rp, x = floor(x + 0.5), y = floor(y + 0.5) }
+	end)
+	ApplyHUDShell(pod, 0)
+	pod:Hide()
+	floatPods[id] = pod
+	return pod
+end
+
+-- Master Multi-Row / Vertical + Floating Pods Layout Engine ---------
 
 function ND:Layout()
 	if not dockFrame then return end
 	local db = GetDB()
-	local mode = db.displayMode or "DEFAULT"
-	local cellH = (mode == "ICON_ONLY" or mode == "WORDS") and 28 or (mode == "ICON_TEXT" and 26 or 22)
+	local globalMode = db.displayMode or "DEFAULT"
 	local isVert = (db.rows == "VERTICAL")
 
 	dockFrame:SetScale(db.scale or 1.0)
 
-	-- Build ordered visible list & hide excluded entries
+	-- Partition entries into Docked (visible in main bar) vs Floating (independent draggable pods) vs Hidden
 	local visible = {}
 	for i = 1, #db.order do
 		local id = db.order[i]
 		local entry = dockedById[id]
 		if entry then
-			if not db.hidden[id] then
-				tinsert(visible, entry)
-			else
+			local slotMode = GetSlotMode(id, db)
+			if db.hidden[id] then
 				entry.slot:Hide()
+				entry.pill._ndFloatPod = nil
+				if entry.pill.RegisterForDrag then entry.pill:RegisterForDrag() end
+				if floatPods[id] then floatPods[id]:Hide() end
+			elseif db.floating[id] then
+				local pod = EnsureFloatPod(id)
+				pod:SetScale(db.scale or 1.0)
+				pod:ClearAllPoints()
+				local fp = db.floatPos[id]
+				if fp then
+					pod:SetPoint(fp.p or "TOP", UIParent, fp.rp or "TOP", fp.x or 0, fp.y or -68)
+				else
+					pod:SetPoint("TOP", UIParent, "TOP", 0, -68 - (i - 1) * 32)
+				end
+
+				local w, h = StyleSlotContents(entry, slotMode)
+				PositionHoverBar(entry.slot, false)
+				pod:SetSize(w + 2, h + 2)
+
+				entry.slot:SetParent(pod)
+				entry.slot:ClearAllPoints()
+				entry.slot:SetPoint("TOPLEFT", pod, "TOPLEFT", 1, -1)
+				entry.slot:SetPoint("BOTTOMRIGHT", pod, "BOTTOMRIGHT", -1, 1)
+				entry.slot:Show()
+
+				entry.pill:SetParent(entry.slot)
+				entry.pill:SetFrameLevel(entry.slot:GetFrameLevel() + 2)
+				entry.pill._ndFloatPod = pod
+				if entry.pill.RegisterForDrag then
+					entry.pill:RegisterForDrag("LeftButton")
+				end
+				pod:Show()
+			else
+				if floatPods[id] then floatPods[id]:Hide() end
+				entry.pill._ndFloatPod = nil
+				if entry.pill.RegisterForDrag then entry.pill:RegisterForDrag() end
+				entry.slot:SetParent(dockFrame)
+				tinsert(visible, entry)
 			end
 		end
 	end
 
-	-- Collapsed drawer state
+	-- Compute uniform docked cell height from active docked slot modes
+	local cellH = (globalMode == "ICON_ONLY" or globalMode == "WORDS") and 28 or (globalMode == "ICON_TEXT" and 26 or 22)
+
+	-- Collapsed drawer state (floating pods stay live on screen!)
 	if db.collapsed or #visible == 0 then
-		for _, entry in pairs(dockedById) do
-			entry.slot:Hide()
+		for i = 1, #visible do
+			visible[i].slot:Hide()
 		end
 		HideUnusedDividers(1)
 		handleBtn:ClearAllPoints()
@@ -1626,14 +1876,17 @@ function ND:Layout()
 		return
 	end
 
-	-- Pre-style all visible slots & compute natural widths
+	-- Pre-style all docked visible slots using each slot's effective mode
 	local widths = {}
 	local maxW = 0
+	cellH = 22
 	for i = 1, #visible do
-		local w = StyleSlotContents(visible[i], mode)
+		local slotMode = GetSlotMode(visible[i].target.id, db)
+		local w, h = StyleSlotContents(visible[i], slotMode)
 		PositionHoverBar(visible[i].slot, isVert)
 		widths[i] = w
 		if w > maxW then maxW = w end
+		if h > cellH then cellH = h end
 	end
 
 	local divIdx = 1
